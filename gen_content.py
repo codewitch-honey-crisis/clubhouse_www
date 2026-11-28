@@ -6,8 +6,21 @@ import os
 import subprocess
 import sys
 
+IS_WINDOWS = sys.platform.startswith("win")
+IS_LINUX = sys.platform.startswith("linux")
+IS_MAC = sys.platform.startswith("darwin")
+
+print("React+TS integration enabled")
+
+"""
+TODO: Implement thius
+cd www
+npx vite build
+cd .."""
+
 proj = env.subst("$PROJECT_DIR")
 www = os.path.join(proj, "www")
+dist = os.path.join(www,"dist")
 tools = os.path.join(proj, "tools")
 out = os.path.join(proj, "include", "httpd_content.h")
 
@@ -20,7 +33,7 @@ def newest_mtime(folder):
     return newest
 
 
-if os.path.exists(out) and os.path.getmtime(out) >= newest_mtime(www):
+if os.path.exists(out) and os.path.getmtime(out) >= newest_mtime(dist):
     print("clasptree: httpd_content.h is up to date")
 else:
     print("clasptree: generating httpd_content.h")
@@ -30,7 +43,7 @@ else:
     run_env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + run_env.get("PATH", "")
     subprocess.check_call(
         [
-            sys.executable, "clasptree.py", www,
+            sys.executable, "clasptree.py", dist,
             "-o", out,
             "-p", "httpd_",
             "-b", "httpd_send_block",

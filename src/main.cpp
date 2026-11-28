@@ -12,6 +12,109 @@
 char time_fmt[256];
 char free_fmt[128];
 static uint32_t start_ms = 0;
+
+#if 0 // from another codebase. This is code for negotiating a web socket
+#include "sha1.h"
+// https://github.com/codewitch-honey-crisis/htcw_base64
+#include "base64.h"
+#define WS_FIN      128
+
+/**
+ * @brief Frame FIN shift
+ */
+#define WS_FIN_SHIFT  7
+
+typedef struct {
+    size_t remaining;
+    const uint8_t* input;
+} ws_srv_array_cur_t;
+static int ws_srv_array_read(void* state) {
+    ws_srv_array_cur_t* cur = (ws_srv_array_cur_t*)state;
+    if(cur->remaining<=0) {
+        return -1;
+    }
+    uint8_t result = *cur->input;
+    ++cur->input;
+    --cur->remaining;
+    return result;
+}
+int ws_srv_compute_sec(const char* ws_sec, size_t ws_sec_length, char* out_buffer, size_t out_buffer_length) {
+    if(out_buffer_length < 28 || ws_sec==NULL||out_buffer==NULL) {
+        return -1;
+    }
+    if(!ws_sec_length) {
+        ws_sec_length = strlen(ws_sec);
+    }
+    SHA1_CTX sha;
+    uint8_t results[20];
+    SHA1Init(&sha);
+    SHA1Update(&sha, (uint8_t*)ws_sec, ws_sec_length);
+    SHA1Update(&sha, (uint8_t*)"258EAFA5-E914-47DA-95CA-C5AB0DC85B11", 36);
+    SHA1Final(results, &sha);
+    base64_context_t ctx;
+    ws_srv_array_cur_t arr_cur;
+    arr_cur.input = results;
+    arr_cur.remaining=sizeof(results);
+    base64_init(ws_srv_array_read, &arr_cur, &ctx);
+    int result;
+    size_t len = out_buffer_length;
+    do {
+        result = base64_encode(&ctx, out_buffer, &len);
+        out_buffer+=len;
+        len = out_buffer_length;
+    } while (result > 0);
+    if(out_buffer_length>28) {
+        *out_buffer='\0';
+    }
+    return 0;
+}
+void httpd_get_context(httpd_sock_info_t* info, const char* buf, httpd_context_t* out_context) {
+    sscanf(buf, "%s %s ", out_context->method, out_context->path_and_query);
+    out_context->ws_key[0] = '\0';
+    const char* hdcursor = strchr(buf, '\n') + 1;  // skip the status line
+    while (*hdcursor && *hdcursor != '\r') {
+        if (0 == my_strnicmp("Sec-WebSocket-Key:", hdcursor, 18)) {
+            // parse the value
+            const char* hdvalbegin = hdcursor + 18;
+            while (*hdvalbegin == ' ') {
+                ++hdvalbegin;
+            }
+            const char* hdvalend = strchr(hdvalbegin, '\r');
+            ws_srv_compute_sec(hdvalbegin, hdvalend - hdvalbegin,
+                               out_context->ws_key,
+                               sizeof(out_context->ws_key));
+            hdcursor = hdvalend + 2;  // next header
+        } else {
+            hdcursor = strchr(hdcursor, '\n') + 1;  // next header
+        }
+    }
+    out_context->sinfo = info;
+    out_context->error = 0;
+}
+
+void httpd_ws_handshake(httpd_context_t* context) {
+    static const char* http_upg_response =
+        "HTTP/1.1 101 Switching Protocols\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Accept: ";
+    static const size_t http_upg_response_len = 97;
+    puts("Begin websocket handshake");
+    httpd_handler_entry_t* he = ((httpd_sock_info_t*)context->sinfo)->handler;
+    if (he != NULL) {
+        httpd_send_block(http_upg_response, http_upg_response_len, context);
+        httpd_send_block(context->ws_key, strlen(context->ws_key), context);
+        httpd_send_block("\r\n\r\n", 4, context);
+        if (he->on_ws_connect != NULL) {
+            he->on_ws_connect(context->path_and_query, he->on_ws_connect_state);
+        }
+    } else {
+        httpd_send_block((const char*)http_404_response_data, sizeof(http_404_response_data), context);
+    }
+    free(context);
+    return;
+}
+#endif
 void update_time_fmt() {
     uint32_t ms = millis()-start_ms;
     int hours = (ms/1000)/(60*60);
@@ -19,31 +122,43 @@ void update_time_fmt() {
     int minutes = (ms/1000)/60;
     ms -= (minutes*(60*1000));
     int seconds = ms/1000;
-    char hr_tmp[16];
-    char min_tmp[16];
-    char sec_tmp[16];
-    if(hours==1) {
-        strncpy(hr_tmp,"hour", sizeof(hr_tmp));
-    } else {
-        strncpy(hr_tmp,"hours", sizeof(hr_tmp));
-    }
-    if(minutes==1) {
-        strncpy(min_tmp,"minute", sizeof(min_tmp));
-    } else {
-        strncpy(min_tmp,"minutes", sizeof(min_tmp));
-    }
-    if(seconds==1) {
-        strncpy(sec_tmp,"second", sizeof(sec_tmp));
-    } else {
-        strncpy(sec_tmp,"seconds", sizeof(sec_tmp));
-    }
+    time_fmt[0]='\0';
+    char tmp[64];
     if(hours>0) {
-        snprintf(time_fmt,sizeof(time_fmt),"%d %s, %d %s and %d %s",hours,hr_tmp,minutes,min_tmp,seconds,sec_tmp);
-    } else if(minutes>0) {
-        snprintf(time_fmt,sizeof(time_fmt),"%d %s and %d %s",minutes,min_tmp, seconds,sec_tmp);
-    } else {
-        snprintf(time_fmt,sizeof(time_fmt),"%d %s",seconds,sec_tmp);
+        if(hours==1) {
+            snprintf(tmp,sizeof(tmp), "%d hour",hours);
+        } else {
+            snprintf(tmp,sizeof(tmp), "%d hours",hours);
+        }
+        strcat(time_fmt,tmp);
     }
+    if(minutes>0) {
+        if(time_fmt[0]!='\0') {
+            if(seconds==0) {
+                strcat(time_fmt," and ");
+            } else {
+                strcat(time_fmt,", ");
+            }
+        }
+        if(minutes==1) {
+            snprintf(tmp,sizeof(tmp), "%d minute",minutes);
+        } else {
+            snprintf(tmp,sizeof(tmp), "%d minutes",minutes);
+        }
+        strcat(time_fmt,tmp);
+    }
+    if(seconds>0) {
+        if(time_fmt[0]!='\0') {
+            strcat(time_fmt," and ");
+        }
+        if(seconds==1) {
+            snprintf(tmp,sizeof(tmp), "%d second",seconds);
+        } else {
+            snprintf(tmp,sizeof(tmp), "%d seconds",seconds);
+        }
+        strcat(time_fmt,tmp);
+    }
+    
 }
 void update_free_fmt() {
     uint32_t bytes = ESP.getFreeHeap();
