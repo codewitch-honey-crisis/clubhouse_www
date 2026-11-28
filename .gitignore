@@ -11,3 +11,4 @@ include/buffers.h
 src/interface_buffers.c
 src/buffers.c
 test/host/ws_test
+include/httpd_content.h
