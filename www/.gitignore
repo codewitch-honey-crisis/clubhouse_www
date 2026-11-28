@@ -1,0 +1,4 @@
+node_modules
+dist
+# generated from ../include/interface.h by gen_content.py
+src/gen
