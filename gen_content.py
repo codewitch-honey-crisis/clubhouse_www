@@ -10,6 +10,34 @@ IS_WINDOWS = sys.platform.startswith("win")
 IS_LINUX = sys.platform.startswith("linux")
 IS_MAC = sys.platform.startswith("darwin")
 
+proj = env.subst("$PROJECT_DIR")
+src = os.path.join(proj,"src");
+inc = os.path.join(proj,"include");
+www = os.path.join(proj, "www")
+dist = os.path.join(www,"dist")
+tools = os.path.join(proj, "tools")
+iface = os.path.join(inc,"interface.h")
+out = os.path.join(inc, "httpd_content.h")
+
+run_env = dict(os.environ)
+run_env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + run_env.get("PATH", "")
+
+print("htcw_buffers integration")
+# fails:
+subprocess.check_call(
+    [
+        sys.executable, "buffers_gen_c.py", dist,
+        "--buffers",
+        "--big_endian",
+        "--out", src,
+        "--out_h", inc,
+        iface
+    ],
+    cwd=tools,
+    env=run_env,
+)
+
+
 print("React+TS integration enabled")
 
 """
@@ -18,11 +46,6 @@ cd www
 npx vite build
 cd .."""
 
-proj = env.subst("$PROJECT_DIR")
-www = os.path.join(proj, "www")
-dist = os.path.join(www,"dist")
-tools = os.path.join(proj, "tools")
-out = os.path.join(proj, "include", "httpd_content.h")
 
 
 def newest_mtime(folder):
