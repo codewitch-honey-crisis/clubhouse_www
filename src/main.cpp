@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <Wire.h>
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
 #include <bearssl/bearssl_hash.h>
@@ -326,7 +327,8 @@ void setup() {
         delay(250);
         Serial.print('.');
     }
-    Serial.printf("\nhttp://%s/\n", WiFi.localIP().toString().c_str());
+    IPAddress ip = WiFi.localIP();
+    Serial.printf("\nhttp://%d.%d.%d.%d/\n", ip[0], ip[1], ip[2], ip[3]);
     if (MDNS.begin(MDNS_NAME)) {
         MDNS.addService("http", "tcp", 80);
         Serial.printf("http://%s.local/\n", MDNS_NAME);
@@ -361,5 +363,7 @@ void loop() {
     if (second != last_pushed_second) {
         last_pushed_second = second;
         ws_broadcast_status();
+
     }
+
 }
