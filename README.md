@@ -1,5 +1,9 @@
 # clubhouse_www
 
+A demonstration of a small webserver and website on a simple embedded device
+
+![website](./web.png)
+
 An ESP-01 (ESP8266) web server with a React + TypeScript UI. The uptime and
 free heap are pushed to the browser over a WebSocket once a second.
 
