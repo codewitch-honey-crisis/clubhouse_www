@@ -32,6 +32,13 @@ A million repetitions of "a"
 #define blk0_le(i) (block->l[i] = (rol(block->l[i],24)&0xFF00FF00) \
     |(rol(block->l[i],8)&0x00FF00FF))
 #define blk0_be(i) block->l[i]
+/* MSVC doesn't define these; every Windows target is little endian */
+#if defined(_MSC_VER) && !defined(BYTE_ORDER)
+#define LITTLE_ENDIAN 1234
+#define BIG_ENDIAN 4321
+#define BYTE_ORDER LITTLE_ENDIAN
+#endif
+
 #if BYTE_ORDER == LITTLE_ENDIAN
 #define blk0(i) blk0_le(i)
 #elif BYTE_ORDER == BIG_ENDIAN

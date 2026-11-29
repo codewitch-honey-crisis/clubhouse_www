@@ -5,8 +5,10 @@ free heap are pushed to the browser over a WebSocket once a second.
 
 ## How the build works
 
-`gen_content.py` runs as a PlatformIO pre-build script. Each step is skipped
-when its output is already newer than its inputs.
+`gen_content.py` runs before every build. For the device and the PlatformIO PC
+builds, it runs as a PlatformIO pre-build script. For CMake builds, a custom
+target runs it. Each step is skipped when its output is already newer than its
+inputs.
 
 1. **htcw_buffers (C)**: `include/interface.h` → `src/interface_buffers.c`,
    `src/buffers.c`, `include/interface_buffers.h`, `include/buffers.h`
@@ -51,23 +53,93 @@ DEVICE=192.168.1.50 npm run dev     # default target is esp01.local
 The Vite dev server proxies `/ws` to the device, so you get hot reload against
 live data. (On Windows cmd: `set DEVICE=192.168.1.50 && npm run dev`.)
 
-## Host tests (no hardware needed)
+## Running on your PC (no hardware needed)
 
-`test/host/` has unit tests for the WebSocket protocol code and a small
-POSIX stand-in for the Arduino/ESP8266WiFi APIs, so the real `main.cpp` can be
-run as a Linux/macOS/WSL program:
+The real `src/main.cpp` can run as a normal Windows, Linux or macOS program. It
+serves the React UI and `/ws` at http://127.0.0.1:8080/. There's also a unit
+test program for the WebSocket code and the generated serializer. No WSL,
+MSYS2 or ESP-01 is needed.
+
+You need **Python 3** and **Node.js** on PATH either way. Each build runs
+`gen_content.py` first.
+
+### With CMake (Visual Studio / MSVC, or any compiler)
+
+In Visual Studio, use **File → Open → Folder…** on the project folder. It picks
+up `CMakeLists.txt`. Choose `clubhouse_host.exe` as the startup item and
+press F5.
+
+Or from a Developer Command Prompt:
 
 ```
-python gen_content.py
-gcc -Iinclude -Itest/host test/host/ws_test.c src/ws_proto.c src/interface_buffers.c src/buffers.c test/host/sha1.c -o test/host/ws_test && test/host/ws_test
-
-g++ -std=gnu++17 -DWIFI_SSID='"x"' -DWIFI_PASS='"y"' -Itest/host/shim -Iinclude -Itest/host \
-  -x c src/ws_proto.c src/interface_buffers.c src/buffers.c test/host/sha1.c \
-  -x c++ src/main.cpp test/host/shim/host_main.cpp -o fw_host
-PORT=8080 ./fw_host      # then open http://127.0.0.1:8080/
+cmake -B build
+cmake --build build --config Release
+build\Release\clubhouse_host.exe
+ctest --test-dir build -C Release          (runs ws_test)
 ```
 
-`sha1.c` is only used by these host tests. On the device, SHA-1 comes from
-the core's BearSSL. The ESP8266 SDK's `libcrypto.a` already exports
-`SHA1Init`/`SHA1Update`/`SHA1Final`, so a second copy in `src/` would collide
-at link time.
+| Target | What it is |
+|---|---|
+| `clubhouse_host` | The firmware, running on your PC |
+| `ws_test` | Unit tests; prints `all ws_proto tests passed` |
+
+The same `CMakeLists.txt` also works with MinGW-w64, GCC and Clang. Single-config
+generators such as Ninja or Makefiles put the programs directly in `build/`.
+
+### With PlatformIO (needs GCC on PATH)
+
+`platformio.ini` has two PC environments too:
+
+| Command | What it does |
+|---|---|
+| `pio run -e native -t exec` | Runs the firmware on your PC |
+| `pio run -e native_test -t exec` | Runs the unit tests |
+
+PlatformIO's `native` platform doesn't ship a compiler. It uses whatever GCC is
+on PATH, for example [WinLibs](https://winlibs.com) MinGW-w64 on Windows. In VS
+Code you can also pick the env in the PlatformIO sidebar and click **Upload**.
+On `native`, Upload just runs the program.
+
+### Options
+
+Environment variables for the PC program:
+* `PORT`: the port to listen on (default 8080; the `80` in `main.cpp` is ignored on the PC)
+* `BIND`: the address to listen on (default `127.0.0.1`). Use `0.0.0.0` to open it
+  from your phone on the same network. Windows Firewall will ask the first time.
+
+```
+set PORT=9000 && build\Release\clubhouse_host.exe        (cmd)
+$env:PORT=9000; .\build\Release\clubhouse_host.exe      (PowerShell)
+```
+
+On the PC, the free heap is a fixed fake value (41234 bytes) so it's easy to
+check it round-trips. Uptime is real. To test how the page handles a lost
+connection, stop the program with Ctrl+C and start it again. The page should
+show **Offline** within 3 seconds, then go back to **Live** when you restart
+the program.
+
+### How it works
+
+`test/host/shim/` has small stand-ins for the parts of the Arduino core that
+`main.cpp` uses:
+
+* `Arduino.h`: `millis`, `micros64`, `delay`, `Serial`, `ESP.getFreeHeap`, `PROGMEM`
+* `ESP8266WiFi.h`: `WiFiClient`/`WiFiServer` over Winsock2 or BSD sockets
+* `ESP8266mDNS.h`, `Wire.h`: no-ops
+* `bearssl/bearssl_hash.h`: maps BearSSL's SHA-1 onto `test/host/sha1.c`
+* `host_main.cpp`: `main()`, which starts Winsock, then calls `setup()` and loops `loop()`
+
+`host_platform.h` holds all the platform and compiler differences, using the
+preprocessor only:
+* `_WIN32`: Winsock2 instead of BSD sockets
+* `_MSC_VER`: `strncasecmp` maps to `_strnicmp`, and `HOST_PRINTF_FMT()` expands to nothing
+
+There are two more `#ifdef`s, both for MSVC:
+* `src/main.cpp`: a `MAYBE_UNUSED` macro, so the ESP8266 build is unchanged
+* `test/host/sha1.c`: defines `BYTE_ORDER`
+
+Linking:
+* Windows needs `ws2_32`. CMake adds it, and for PlatformIO
+  `test/host/native_env.py` does.
+* MinGW builds are linked `-static`, so the `.exe` runs without MinGW's DLLs.
+
