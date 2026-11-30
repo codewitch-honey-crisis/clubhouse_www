@@ -78,6 +78,7 @@ endfunction()
 # (src/sha1.c, if present, is not used).
 add_executable(clubhouse_host
     ${ROOT}/src/main.cpp
+    ${ROOT}/src/ui.cpp
     ${ROOT}/src/ws_proto.c
     ${GEN_C}
     ${ROOT}/test/host/sha1.c
