@@ -65,13 +65,13 @@ void ui_update(const web_status_t& status, const char* host)
         const int hours = status.uptime_seconds / 3600;
         const int minutes = (status.uptime_seconds % 3600) / 60;
         const int seconds = status.uptime_seconds % 60;
-        snprintf(tmp,sizeof(tmp),"Uptime: %02d:%02d:%02d",hours,minutes,seconds);
+        snprintf(tmp,sizeof(tmp),"%02d:%02d:%02d",hours,minutes,seconds);
         txtinf.text_sz(tmp);
         text_font.measure((uint16_t)-1,txtinf,&txtarea);
         bnds = txtarea.bounds().center_horizontal(frame_buffer.bounds());
         bnds.offset_inplace(0,10);
         draw::text(frame_buffer,bnds,txtinf,frame_color_t::white);
-        snprintf(tmp,sizeof(tmp),"Free: %0.2fKB",status.free_bytes/1024.f);
+        snprintf(tmp,sizeof(tmp),"%0.2fKB",status.free_bytes/1024.f);
         txtinf.text_sz(tmp);
         text_font.measure((uint16_t)-1,txtinf,&txtarea);
         bnds = txtarea.bounds().center_horizontal(frame_buffer.bounds());

@@ -346,10 +346,10 @@ void setup() {
     if (MDNS.begin(MDNS_NAME)) {
 
         MDNS.addService("http", "tcp", 80);
-        snprintf(host,sizeof(host), "http://%s.local", MDNS_NAME);
-        Serial.printf("http://%s.local/\n", MDNS_NAME);
+        snprintf(host,sizeof(host), "%s.local", MDNS_NAME);
+        Serial.printf("%s.local/\n", MDNS_NAME);
     } else {
-        snprintf(host,sizeof(host),"http://%d.%d.%d.%d",ip[0], ip[1], ip[2], ip[3]);
+        snprintf(host,sizeof(host),"%d.%d.%d.%d",ip[0], ip[1], ip[2], ip[3]);
         Serial.println("mDNS failed to start");
     }
     web_status_t st;

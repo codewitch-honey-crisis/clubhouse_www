@@ -46,6 +46,14 @@ Copy `wifi.ini.example` to `wifi.ini` and fill in your SSID and password.
 * To add a field, edit `interface.h` and rebuild. The C and JS serializers are
   regenerated together, so the two ends always agree.
 
+## Display
+
+You can attach an I2C based 128x64 SSD1306 display to the device.
+
+GPIO: SDA is 0, SCL is 2
+
+It will display the address, the uptime, and the free heap once connected.
+
 ## UI development on a PC
 
 ```
