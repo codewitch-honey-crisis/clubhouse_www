@@ -2,9 +2,6 @@
 #ifdef ESP8266
 #include <Wire.h>
 #include <gfx.h>
-#define EVEREXME_IMPLEMENTATION
-#include "EverexME.h"
-#define FONT_NAME EverexME
 using namespace gfx;
 using frame_buffer_t = gfx::bitmap<gfx::gsc_pixel<1>>;
 using frame_color_t = gfx::color<frame_buffer_t::pixel_type>;
@@ -14,6 +11,17 @@ using frame_color_t = gfx::color<frame_buffer_t::pixel_type>;
 #else
 #define SSD1306_HEIGHT 64
 #endif
+#endif
+#if SSD1306_HEIGHT == 64
+#define ICONS_IMPLEMENTATION
+#include "icons.hpp"
+#define FMTOWNS_8X16_IMPLEMENTATION
+#include "FMTowns_8x16.h"
+#define FONT_NAME FMTowns_8x16
+#else
+#define FMTOWNS_8X8_IMPLEMENTATION
+#include "FMTowns_8x8.h"
+#define FONT_NAME FMTowns_8x8
 #endif
 
 
@@ -93,6 +101,43 @@ void ui_update(const web_status_t& status, const char* host)
         rect16 bnds = txtarea.bounds().center(frame_buffer.bounds());
         draw::text(frame_buffer,bnds,txtinf,frame_color_t::white);
     } else {
+#if SSD1306_HEIGHT == 64
+        txtinf.text_sz(host);
+        text_font.measure((uint16_t)-1,txtinf,&txtarea);
+        int16_t txtwid = txtarea.width;
+        txtarea.width += (1+icons_link.dimensions().width);
+        txtarea.height = gfx::math::max_(txtarea.height,icons_height);
+        rect16 bnds = txtarea.bounds().center_horizontal(frame_buffer.bounds());
+        draw::icon(frame_buffer,bnds.point1(),icons_link,frame_color_t::white);
+        uint16_t left = bnds.x1+icons_link.dimensions().width+1;
+        draw::text(frame_buffer,rect16(left,bnds.y1,left+txtwid,bnds.y2),txtinf,frame_color_t::white);
+        char tmp[32];
+        const int hours = status.uptime_seconds / 3600;
+        const int minutes = (status.uptime_seconds % 3600) / 60;
+        const int seconds = status.uptime_seconds % 60;
+        snprintf(tmp,sizeof(tmp),"%02d:%02d:%02d",hours,minutes,seconds);
+        txtinf.text_sz(tmp);
+        text_font.measure((uint16_t)-1,txtinf,&txtarea);
+        txtwid = txtarea.width;
+        txtarea.width += (1+icons_clock.dimensions().width);
+        txtarea.height = gfx::math::max_(txtarea.height,icons_height);
+        bnds = txtarea.bounds().center_horizontal(frame_buffer.bounds()).offset(0,bnds.y2+2);
+        draw::icon(frame_buffer,bnds.point1(),icons_clock,frame_color_t::white);
+        left = bnds.x1+icons_clock.dimensions().width+1;
+        draw::text(frame_buffer,rect16(left,bnds.y1,left+txtwid,bnds.y2),txtinf,frame_color_t::white);
+        snprintf(tmp,sizeof(tmp),"%0.2fKB",status.free_bytes/1024.f);
+        txtinf.text_sz(tmp);
+        text_font.measure((uint16_t)-1,txtinf,&txtarea);
+        txtwid = txtarea.width;
+        txtarea.width += (1+icons_memory.dimensions().width);
+        txtarea.height = gfx::math::max_(txtarea.height,icons_height);
+        bnds = txtarea.bounds().center_horizontal(frame_buffer.bounds()).offset(0,bnds.y2+2);
+        draw::icon(frame_buffer,bnds.point1(),icons_memory,frame_color_t::white);
+        left = bnds.x1+icons_memory.dimensions().width+1;
+        draw::text(frame_buffer,rect16(left,bnds.y1,left+txtwid,bnds.y2),txtinf,frame_color_t::white);
+        
+
+#else
         txtinf.text_sz(host);
         text_font.measure((uint16_t)-1,txtinf,&txtarea);
         rect16 bnds = txtarea.bounds().center_horizontal(frame_buffer.bounds());
@@ -113,6 +158,7 @@ void ui_update(const web_status_t& status, const char* host)
         bnds = txtarea.bounds().center_horizontal(frame_buffer.bounds());
         bnds.offset_inplace(0,20);
         draw::text(frame_buffer,bnds,txtinf,frame_color_t::white);
+#endif
     }
     const int WIDTH_BYTES = 128 / 8;   // 16 bytes per bitmap row
     size_t rem = I2C_BUFFER_LENGTH - 1;
