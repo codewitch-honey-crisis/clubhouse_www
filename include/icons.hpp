@@ -81,4 +81,5 @@ static const uint8_t icons_clock_data[] PROGMEM = {
     0x03, 0xc0};
 const gfx::const_bitmap<gfx::alpha_pixel<1>> icons_clock
     ({16, 16}, icons_clock_data);
+    
 #endif // ICONS_IMPLEMENTATION

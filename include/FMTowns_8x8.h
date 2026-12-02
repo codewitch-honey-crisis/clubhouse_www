@@ -11,6 +11,7 @@
 #endif
 #ifndef FMTOWNS_8X8_H
 #define FMTOWNS_8X8_H
+#include <Arduino.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C"
@@ -18,7 +19,7 @@ extern "C"
 extern
 #endif
 /// @brief A Windows 3.1 raster font
-const uint8_t FMTowns_8x8[];
+const uint8_t FMTowns_8x8[] PROGMEM;
 #endif // FMTOWNS_8X8_H
 
 #ifdef FMTOWNS_8X8_IMPLEMENTATION
