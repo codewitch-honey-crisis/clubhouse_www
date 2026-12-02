@@ -48,11 +48,13 @@ Copy `wifi.ini.example` to `wifi.ini` and fill in your SSID and password.
 
 ## Display
 
-You can attach an I2C based 128x64 SSD1306 display to the device.
+You can attach an I2C based 128x64 or 128x32 SSD1306 display to the device.
 
 GPIO: SDA is 0, SCL is 2
 
 It will display the address, the uptime, and the free heap once connected.
+
+If using a 128x32 display define SSD1306_HALF
 
 ## UI development on a PC
 

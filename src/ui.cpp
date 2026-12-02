@@ -2,9 +2,9 @@
 #ifdef ESP8266
 #include <Wire.h>
 #include <gfx.h>
-#define BM_6X8_IMPLEMENTATION
-#include "bm_6x8.h"
-#define FONT_NAME bm_6x8
+#define EVEREXME_IMPLEMENTATION
+#include "EverexME.h"
+#define FONT_NAME EverexME
 using namespace gfx;
 using frame_buffer_t = gfx::bitmap<gfx::gsc_pixel<1>>;
 using frame_color_t = gfx::color<frame_buffer_t::pixel_type>;
