@@ -8,8 +8,38 @@
 using namespace gfx;
 using frame_buffer_t = gfx::bitmap<gfx::gsc_pixel<1>>;
 using frame_color_t = gfx::color<frame_buffer_t::pixel_type>;
+#ifndef SSD1306_HEIGHT
+#ifdef SSD1306_HALF
+#define SSD1306_HEIGHT 32
+#else
+#define SSD1306_HEIGHT 64
+#endif
+#endif
 
-static const uint8_t ssd1306_init[] PROGMEM = {
+
+#if SSD1306_HEIGHT == 32
+const uint8_t ssd1306_init[] PROGMEM = {
+    17,
+    0xAE, 0,
+    0xA8, 1, 0x1F,
+    0x20, 1, 0x00,
+    0x40, 0,
+    0xD3, 1, 0x00,
+    0xA1, 0,
+    0xC8, 0,
+    0xDA, 1, 0x02,
+    0x81, 1, 0x7F,
+    0xA4, 0,
+    0xA6, 0,
+    0xD5, 1, 0x80,
+    0xD9, 1, 0xc2,
+    0xDB, 1, 0x20,
+    0x8D, 1, 0x14,
+    0x2E, 0,
+    0xAF, 0};
+#endif
+#if SSD1306_HEIGHT == 64
+const uint8_t ssd1306_init[] PROGMEM = {
     17,
     0xAE, 0,
     0xA8, 1, 0x3F,
@@ -28,20 +58,26 @@ static const uint8_t ssd1306_init[] PROGMEM = {
     0x8D, 1, 0x14,
     0x2E, 0,
     0xAF, 0};
-static constexpr const gfx::size16 frame_buffer_size(128,64);
+#endif
+
+static constexpr const gfx::size16 frame_buffer_size(128,SSD1306_HEIGHT);
 static uint8_t frame_buffer_data[frame_buffer_t::sizeof_buffer(frame_buffer_size)];
 static frame_buffer_t frame_buffer(frame_buffer_size,frame_buffer_data);
 static const_buffer_stream text_font_stream(FONT_NAME,sizeof(FONT_NAME));
 static win_font text_font(text_font_stream);
+static uint8_t ssd1306_addr = 0x3C;
 void ui_update(const web_status_t& status, const char* host)
 {
+    if(ssd1306_addr == 0) return;
     const uint8_t *data = (const uint8_t*)frame_buffer_data;
-    Wire.beginTransmission(0x3C);
+    
+    Wire.beginTransmission(ssd1306_addr);
 
     Wire.write(0x00);
     Wire.write(0x22);
     Wire.write(0x00);
-    Wire.write(0xFF);
+    Wire.write(SSD1306_HEIGHT / 8 - 1);   // 3 for 32 rows, 7 for 64
+
 
     Wire.write(0x00);
     Wire.write(0x21);
@@ -83,7 +119,7 @@ void ui_update(const web_status_t& status, const char* host)
     Wire.beginTransmission(0x3C);
     Wire.write(0x40);
 
-    for (int page = 0; page < 8; ++page)            // 8 pages of 8 rows each
+    for (int page = 0; page < SSD1306_HEIGHT / 8; ++page)
     {
         const uint8_t *band = data + page * 8 * WIDTH_BYTES;
         for (int col = 0; col < WIDTH_BYTES; ++col) // 16 blocks of 8x8 pixels per page
@@ -116,6 +152,7 @@ void ui_update(const web_status_t& status, const char* host)
 
 void ui_init() {
     Wire.begin(0,2);
+retry:
     Wire.beginTransmission(0x3C);
     uint8_t len = pgm_read_byte(ssd1306_init);
     const uint8_t *p = ssd1306_init + 1;
@@ -127,8 +164,18 @@ void ui_init() {
         while (arglen--)
             Wire.write(pgm_read_byte(p++));
     }
-    Wire.endTransmission();
-    text_font.initialize();
+    uint8_t err = Wire.endTransmission();
+    if(err==2) {
+        if(ssd1306_addr==0x3c) {
+            ssd1306_addr = 0x3d;
+            goto retry;
+        }
+    }
+    if(err==0) {
+        text_font.initialize();
+    } else {
+        ssd1306_addr = 0;
+    }
 }
 #else 
 void ui_init() {
