@@ -1,5 +1,5 @@
 ; copy to wifi.ini (git-ignored) and fill in
 [wifi]
 build_flags =
-    -DWIFI_SSID=\"your-ssid\"
-    -DWIFI_PASS=\"your-password\"
+    "-DWIFI_SSID=\"your-ssid\""
+    "-DWIFI_PASS=\"your-password\""
