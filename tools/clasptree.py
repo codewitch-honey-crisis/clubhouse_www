@@ -47,6 +47,29 @@ for (;; s++) {
 return accept;
 """
 
+res_c_runner_progmem = """#define FSM_AT(i) ((TYPE)PGM_READER(&fsm_data[(i)]))
+const unsigned char* s = (const unsigned char*)path_and_query;
+const int sep = FSM_AT(0);
+int state = 1, accept = -1, bol = 1;
+for (;; s++) {
+	int at_end = *s == '\\0' || *s == '?';
+	int t;
+	if (bol && (t = FSM_AT(state + 1)) != -1) state = t;                         /* ^ */
+	if ((at_end || *s == sep) && (t = FSM_AT(state + 2)) != -1) state = t;       /* $ */
+	if (at_end) return FSM_AT(state);
+	int c = *s, next = -1;
+	int n = FSM_AT(state + 3);
+	int r = state + 4;
+	for (int k = 0; k < n && c >= FSM_AT(r); k++, r += 3)
+		if (c <= FSM_AT(r + 1)) { next = FSM_AT(r + 2); break; }
+	if (next == -1) break;
+	state = next;
+	bol = (c == sep);
+}
+return accept;
+#undef FSM_AT
+"""
+
 def toBlockLiteral(literal):
     if cmdargs.progmem == True:
         return f"PSTR({literal})"
@@ -241,9 +264,10 @@ def emitFsm(handlers, maps):
         i += 1
     lexer = Builder.build(hfas, False)
     fsmData = compile_dfa(lexer)
-    rsrc = res_c_runner
+    rsrc = res_c_runner_progmem if cmdargs.progmem == True else res_c_runner
     width = fsmWidthBytes(fsmData)
-    emit(f"static const {fsmWidthToSignedType(width)} fsm_data[] = {{")
+    progmemDecl = " PROGMEM" if cmdargs.progmem == True else ""
+    emit(f"static const {fsmWidthToSignedType(width)} fsm_data[]{progmemDecl} = {{")
     i = 0
     while i < len(fsmData):
         if (i % (40 / width)) == 0:
@@ -260,11 +284,11 @@ def emitFsm(handlers, maps):
     for line in rsrc.splitlines():
         match width:
             case 1:
-                s = line.replace("TYPE","INT8")
+                s = line.replace("TYPE","INT8").replace("PGM_READER","pgm_read_byte")
             case 2:
-                s = line.replace("TYPE","INT16")
+                s = line.replace("TYPE","INT16").replace("PGM_READER","pgm_read_word")
             case _:
-                s = line.replace("TYPE","INT32")
+                s = line.replace("TYPE","INT32").replace("PGM_READER","pgm_read_dword")
         s = fsmReplaceTypes(s)
         s = s.replace("RULE_COUNT",str(len(hfas)))
         emit(s+eol)

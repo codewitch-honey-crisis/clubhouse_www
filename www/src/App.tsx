@@ -14,6 +14,7 @@ export default function App() {
     <main className="card">
       <img src={espImage} alt="ESP-01 module" width={204} height={192} />
       <h1>Hello from the ESP-01</h1>
+      
       <div className="stats">
         <div>
           <span>Uptime</span>

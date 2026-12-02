@@ -14,3 +14,5 @@ src/buffers.c
 test/host/ws_test
 include/httpd_content.h
 build/
+# python temp
+tools/__pycache__/
