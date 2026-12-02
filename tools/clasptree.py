@@ -4,11 +4,14 @@ from urllib.parse import quote
 import os
 from glob import glob
 import subprocess
+import sys
 line = 1
 firstEmit = 1
 indent = ""
 eol = ""
 output = None
+# clasp.py and clstat.py live next to this script; run them with the same interpreter
+scriptDir = os.path.dirname(os.path.abspath(__file__))
 cmdargParser = argparse.ArgumentParser("clasptree")
 cmdargParser.add_argument("input", help="The root directory of the site to generate code for", type=str)
 cmdargParser.add_argument("-o","--output", help="The output file to produce", type=str,required=False)
@@ -535,7 +538,7 @@ def run():
                 ext = f[1][exti:]
             emit(f"void {cmdargs.prefix}content_{f[0]}(void* {cmdargs.state}) {{{eol}")
             if ext.lower() == ".clasp":
-                cmd = ["python","clasp.py"]
+                cmd = [sys.executable, os.path.join(scriptDir, "clasp.py")]
                 cmd.append(f"{f[1]}")
                 cmd += ["-l", "unix"]
                 cmd += ["-b", cmdargs.block]
@@ -548,7 +551,7 @@ def run():
                 if len(prolStr) > 0:
                     emit ("    ")
                     emit(f"{prolStr}{eol}")
-                result = subprocess.run(cmd,stdout=subprocess.PIPE)
+                result = subprocess.run(cmd,stdout=subprocess.PIPE,check=True)
                 emitLines("    "+result.stdout.decode('utf-8'))
                 
                 if len(epilStr) > 0:
@@ -559,7 +562,7 @@ def run():
                 else:
                     indent = oldindent
             else:
-                cmd = ["python","clstat.py"]
+                cmd = [sys.executable, os.path.join(scriptDir, "clstat.py")]
                 cmd.append(f"{f[1]}")
                 cmd += ["-S", "200"]
                 cmd += ["-T", "OK"]
@@ -575,7 +578,7 @@ def run():
                 if len(prolStr) > 0:
                     emit ("    ")
                     emit(f"{prolStr}{eol}")
-                result = subprocess.run(cmd,stdout=subprocess.PIPE)
+                result = subprocess.run(cmd,stdout=subprocess.PIPE,check=True)
                 emitLines("    "+result.stdout.decode('utf-8'))
                 
                     
