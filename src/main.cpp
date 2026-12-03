@@ -334,6 +334,7 @@ void setup() {
     Serial.begin(115200);
     Serial.println();
     ui_init();
+    ui_update();
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_SSID, WIFI_PASS);
     Serial.print("Connecting");
