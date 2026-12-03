@@ -5,6 +5,7 @@
 #   2. include/interface.h --buffers_gen_js.py-> www/src/gen/interface_buffers.js, buffers.js
 #   3. www/ (React + TS) ----vite build-------> www/dist/
 #   4. www/dist/ ------------clasptree.py-----> include/httpd_content.h
+#   5. www_portal/ ----------clasptree.py-----> include/portal_content.h  (Wi-Fi setup portal)
 #
 # Each step only runs when its inputs are newer than its outputs.
 # Can also be run by hand from the project root:  python gen_content.py
@@ -27,6 +28,8 @@ dist = os.path.join(www, "dist")
 tools = os.path.join(proj, "tools")
 iface = os.path.join(inc, "interface.h")
 out = os.path.join(inc, "httpd_content.h")
+www_portal = os.path.join(proj, "www_portal")
+portal_out = os.path.join(inc, "portal_content.h")
 
 # the tools shell out to "python ...", so make sure that resolves to
 # PlatformIO's own interpreter
@@ -123,6 +126,25 @@ if stale([out], dist, os.path.join(inc, "httpd_application.h")):
          "-m",
          "-x", "httpd_application.h",
          "--progmem",  # static data and page text go to flash
+         ], cwd=tools)
+else:
+    print("  up to date")
+
+# ---- 5. clasptree: embed the Wi-Fi setup portal ----------------------------
+# A separate site with its own prefix, so its handlers and routing table don't
+# mix with the main site's. Plain .clasp pages, no build step.
+print("clasptree: portal_content.h")
+if stale([portal_out], www_portal, os.path.join(inc, "portal_application.h")):
+    run([sys.executable, "clasptree.py", www_portal,
+         "-o", portal_out,
+         "-p", "portal_",
+         "-b", "httpd_send_block",
+         "-e", "httpd_send_expr",
+         "-s", "resp_arg",
+         "-H", "extended",
+         "-m",
+         "-x", "portal_application.h",
+         "--progmem",
          ], cwd=tools)
 else:
     print("  up to date")

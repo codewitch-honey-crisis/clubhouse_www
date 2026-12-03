@@ -25,6 +25,8 @@ extern const gfx::const_bitmap<gfx::alpha_pixel<1>> icons_link;
 extern const gfx::const_bitmap<gfx::alpha_pixel<1>> icons_memory;
 /// @brief "Clock" - a 16x16 alpha transparency map
 extern const gfx::const_bitmap<gfx::alpha_pixel<1>> icons_clock;
+/// @brief "Plug" - a 12x16 alpha transparency map
+extern const gfx::const_bitmap<gfx::alpha_pixel<1>> icons_plug;
 #endif // ICONS_HPP
 
 #ifdef ICONS_IMPLEMENTATION
@@ -81,5 +83,21 @@ static const uint8_t icons_clock_data[] PROGMEM = {
     0x03, 0xc0};
 const gfx::const_bitmap<gfx::alpha_pixel<1>> icons_clock
     ({16, 16}, icons_clock_data);
+
+static const uint8_t icons_plug_data[] PROGMEM = {
+    0x00, 0x03, 
+    0x0c, 0x30, 
+    0xc3, 0x0c, 
+    0x00, 0x07, 
+    0xfe, 0x7f, 
+    0xe7, 0xfe, 
+    0x7f, 0xe7, 
+    0xfc, 0x3f, 
+    0xc1, 0xf8, 
+    0x07, 0x00, 
+    0x60, 0x06, 
+    0x00, 0x00};
+const gfx::const_bitmap<gfx::alpha_pixel<1>> icons_plug
+    ({12, 16}, icons_plug_data);
     
 #endif // ICONS_IMPLEMENTATION

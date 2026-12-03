@@ -100,6 +100,21 @@ public:
         }
         return i;
     }
+    // reads exactly len bytes unless the timeout runs out first, like Stream::readBytes
+    size_t readBytes(char* buf, size_t len) {
+        size_t i = 0;
+        while (valid() && i < len) {
+            int r = (int)recv(s_->fd, buf + i, (int)(len - i), 0);
+            if (r > 0) {
+                i += (size_t)r;
+            } else if (r < 0 && host_would_block()) {
+                if (!wait(POLLIN, (int)timeout_)) break;
+            } else {
+                break;
+            }
+        }
+        return i;
+    }
     void flush() {}
     void stop() {
         if (valid()) {

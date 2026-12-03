@@ -100,13 +100,14 @@ int main(void) {
     n = client_frame(WS_OP_PING, 1, payload, 200, buf);
     CHECK(feed_all(&p, buf, n, NULL) == WS_PARSE_ERROR);
 
-    // generated serializer: big-endian u32 uptime then u32 free bytes
-    web_status_t st = {0x01020304u, 0xA0B0C0D0u};
+    // generated serializer: big-endian u32 uptime, u32 free bytes, u8 WebSocket clients
+    web_status_t st = {0x01020304u, 0xA0B0C0D0u, 3};
     uint8_t out[WEB_STATUS_SIZE];
     cur_t c = {out, sizeof(out)};
-    CHECK(web_status_write(&st, wr, &c) == 8);
-    static const uint8_t expect[8] = {1, 2, 3, 4, 0xA0, 0xB0, 0xC0, 0xD0};
-    CHECK(memcmp(out, expect, 8) == 0);
+    CHECK(WEB_STATUS_SIZE == 9);
+    CHECK(web_status_write(&st, wr, &c) == 9);
+    static const uint8_t expect[9] = {1, 2, 3, 4, 0xA0, 0xB0, 0xC0, 0xD0, 3};
+    CHECK(memcmp(out, expect, 9) == 0);
 
     if (failures == 0) puts("all ws_proto tests passed");
     return failures != 0;

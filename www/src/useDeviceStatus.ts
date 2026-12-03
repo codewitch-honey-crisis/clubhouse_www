@@ -5,6 +5,7 @@ import { webStatusRead } from './gen/interface_buffers.js'
 export interface WebStatus {
   uptimeSeconds: number
   freeBytes: number
+  wsClients: number
 }
 
 export type ConnectionState = 'connecting' | 'live' | 'offline'

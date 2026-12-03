@@ -1,0 +1,83 @@
+<%@status code="200" text="OK"%>
+<%@header name="Content-Type" value="text/html; charset=utf-8"%>
+<%@header name="Cache-Control" value="no-store"%><%
+    const size_t net_count = portal_network_count();
+    const char* prev_ssid = portal_form_ssid();
+    // after a failed post, keep what the user chose
+    bool prev_in_list = false;
+    for (size_t i = 0; i < net_count; ++i) {
+        if (prev_ssid[0] && 0 == strcmp(prev_ssid, portal_network(i))) {
+            prev_in_list = true;
+            break;
+        }
+    }
+    const bool other = (prev_ssid[0] && !prev_in_list) || net_count == 0;
+    const char* err = portal_error();
+%><!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wi-Fi setup</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f3f4f6;color:#111827}
+main{max-width:420px;margin:0 auto;padding:24px 16px}
+h1{font-size:1.4rem;margin:0 0 4px}
+p{margin:0 0 20px;color:#4b5563}
+label{display:block;font-weight:600;margin:16px 0 6px}
+select,input{width:100%;padding:12px;font:inherit;border:1px solid #d1d5db;border-radius:8px;background:#fff}
+.row{display:flex;gap:8px}
+.row input{flex:1}
+.row button{width:auto;padding:0 14px;background:#e5e7eb;color:#111827}
+button{width:100%;padding:14px;font:inherit;font-weight:600;border:0;border-radius:8px;background:#2563eb;color:#fff;cursor:pointer}
+.submit{margin-top:24px}
+.err{background:#fee2e2;color:#991b1b;padding:10px 12px;border-radius:8px;margin-bottom:8px}
+.hint{font-size:.85rem;color:#6b7280;margin:6px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Wi-Fi setup</h1>
+<p>Pick the network this device should join.</p><%
+if (err[0]) {
+%>
+<div class="err" role="alert"><%httpd_send_html(err, resp_arg);%></div><%
+}
+%>
+<form method="POST" action="/save">
+<label for="ssidsel">Network</label>
+<select id="ssidsel" name="ssidsel"><%
+for (size_t i = 0; i < net_count; ++i) {
+    const char* n = portal_network(i);
+%>
+<option value="<%httpd_send_html(n, resp_arg);%>"<%if (!other && 0 == strcmp(n, prev_ssid)) {%> selected<%}%>><%httpd_send_html(n, resp_arg);%></option><%
+}
+%>
+<option value=""<%if (other) {%> selected<%}%>>Other / hidden network&hellip;</option>
+</select>
+<div id="other">
+<label for="ssid">Network name (SSID)</label>
+<input id="ssid" name="ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" value="<%if (other) {httpd_send_html(prev_ssid, resp_arg);}%>">
+</div>
+<label for="pass">Password</label>
+<div class="row">
+<input id="pass" name="pass" type="password" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+<button type="button" id="show" aria-pressed="false">Show</button>
+</div>
+<p class="hint">Leave it empty for an open network.</p>
+<button class="submit" type="submit">Save and restart</button>
+</form>
+</main>
+<script>
+(function(){
+var sel=document.getElementById('ssidsel'),other=document.getElementById('other'),ssid=document.getElementById('ssid');
+function sync(){var o=sel.value==='';other.style.display=o?'':'none';ssid.disabled=!o;}
+sel.addEventListener('change',function(){sync();if(sel.value==='')ssid.focus();});
+sync();
+var pass=document.getElementById('pass'),show=document.getElementById('show');
+show.addEventListener('click',function(){var s=pass.type==='password';pass.type=s?'text':'password';show.textContent=s?'Hide':'Show';show.setAttribute('aria-pressed',s?'true':'false');});
+})();
+</script>
+</body>
+</html>

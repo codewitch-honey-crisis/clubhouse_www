@@ -76,6 +76,11 @@ h1 {
     padding: 0.75rem 0.5rem;
 }
 
+/* a third tile takes the whole row */
+.stats .wide {
+    grid-column: 1 / -1;
+}
+
 .stats span {
     display: block;
     font-size: 0.75rem;

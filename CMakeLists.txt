@@ -9,7 +9,8 @@
 # Or open the folder in Visual Studio ("Open a local folder"); it picks this file up.
 # Requires Python 3 and Node.js/npm on PATH: gen_content.py runs before each build
 # (it skips steps that are already up to date).
-# Environment variables at run time: PORT (default 8080), BIND (default 127.0.0.1).
+# Environment variables at run time: PORT (default 8080), BIND (default 127.0.0.1),
+# PORTAL=1 (pretend the Wi-Fi connection failed, to run the setup portal).
 cmake_minimum_required(VERSION 3.16)
 project(clubhouse_host C CXX)
 
@@ -29,11 +30,13 @@ set(GEN_C
 set(GEN_H
     ${ROOT}/include/interface_buffers.h
     ${ROOT}/include/buffers.h
-    ${ROOT}/include/httpd_content.h)
+    ${ROOT}/include/httpd_content.h
+    ${ROOT}/include/portal_content.h)
 
 # ---- code generation (htcw_buffers, Vite build, clasptree) ----------------
 # Run once at configure time so the generated files exist for the IDE...
-if(NOT EXISTS ${ROOT}/include/httpd_content.h OR NOT EXISTS ${ROOT}/src/buffers.c)
+if(NOT EXISTS ${ROOT}/include/httpd_content.h OR NOT EXISTS ${ROOT}/include/portal_content.h
+   OR NOT EXISTS ${ROOT}/src/buffers.c)
     message(STATUS "Running gen_content.py")
     execute_process(
         COMMAND ${Python3_EXECUTABLE} ${ROOT}/gen_content.py
@@ -48,7 +51,7 @@ add_custom_target(gen_content
     COMMAND ${Python3_EXECUTABLE} ${ROOT}/gen_content.py
     WORKING_DIRECTORY ${ROOT}
     BYPRODUCTS ${GEN_C} ${GEN_H}
-    COMMENT "gen_content.py: buffers, vite, clasptree"
+    COMMENT "gen_content.py: buffers, vite, clasptree (site and portal)"
     VERBATIM)
 set_source_files_properties(${GEN_C} ${GEN_H} PROPERTIES GENERATED TRUE)
 
@@ -79,13 +82,13 @@ endfunction()
 add_executable(clubhouse_host
     ${ROOT}/src/main.cpp
     ${ROOT}/src/ui.cpp
+    ${ROOT}/src/net.cpp
+    ${ROOT}/src/portal.cpp
+    ${ROOT}/src/httpd_send.cpp
     ${ROOT}/src/ws_proto.c
     ${GEN_C}
     ${ROOT}/test/host/sha1.c
     ${ROOT}/test/host/shim/host_main.cpp)
-target_compile_definitions(clubhouse_host PRIVATE
-    "WIFI_SSID=\"host\""
-    "WIFI_PASS=\"host\"")
 clubhouse_host_settings(clubhouse_host)
 if(MSVC)
     # F5 in Visual Studio runs this one

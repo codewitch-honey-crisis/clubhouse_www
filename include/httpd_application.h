@@ -5,8 +5,6 @@
 // The React UI gets its live data over the /ws WebSocket instead, so the
 // only .clasp page left is the 404 (www/public/.404.clasp).
 #include <Arduino.h>
-
-static void httpd_send_block(const char* data, size_t len, void* arg);
-static void httpd_send_expr(const char* expr, void* arg);
+#include "httpd_send.h"
 
 #endif // HTTPD_APPLICATION_H

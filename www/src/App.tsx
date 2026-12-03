@@ -23,6 +23,10 @@ export default function App() {
           <span>Free heap</span>
           <b>{status ? formatBytes(status.freeBytes) : '—'}</b>
         </div>
+        <div className="wide">
+          <span>Live connections</span>
+          <b>{status ? status.wsClients : '—'}</b>
+        </div>
       </div>
       <p className={`conn conn-${state}`}>
         <i aria-hidden="true" />

@@ -13,6 +13,9 @@
 #define PROGMEM
 #define PSTR(s) (s)
 #define memcpy_P memcpy
+// the clasptree routing tables read their state machine with these
+#define pgm_read_byte(p) (*(const uint8_t*)(p))
+#define pgm_read_word(p) (*(const uint16_t*)(p))
 
 static inline uint64_t micros64() {
     using namespace std::chrono;

@@ -1,4 +1,6 @@
-; copy to wifi.ini (git-ignored) and fill in
+; Optional build-time Wi-Fi credentials. Copy to wifi.ini (git-ignored) and fill in.
+; Used first on devices that can't show a QR code (no display, or a 128x32 display),
+; and as a fallback after the setup portal's saved network on a 128x64 display.
 [wifi]
 build_flags =
     "-DWIFI_SSID=\"your-ssid\""

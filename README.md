@@ -19,6 +19,9 @@ inputs.
 2. **htcw_buffers (JS)**: `include/interface.h` → `www/src/gen/*.js`
 3. **Vite**: runs `npm ci`/`npm install` the first time, then `npm run build` → `www/dist/`
 4. **clasptree**: `www/dist/` → `include/httpd_content.h` (compressed, in PROGMEM)
+5. **clasptree** again: `www_portal/` → `include/portal_content.h`, the Wi-Fi setup
+   portal. It uses the `portal_` prefix, so its handlers and routing table are
+   separate from the main site's.
 
 All of these are generated, so they're git-ignored. You need **Node.js** on
 PATH (restart VS Code after you install it).
@@ -29,16 +32,57 @@ You can run the whole pipeline without building firmware:
 python gen_content.py
 ```
 
-## Setup
+## Wi-Fi setup
 
-Copy `wifi.ini.example` to `wifi.ini` and fill in your SSID and password.
+At boot the device tries, in order:
+
+* **With a 128x64 display:** the network saved by the setup portal, then the
+  build-time network
+* **Headless, or with a 128x32 display:** the build-time network, then the one
+  saved by the portal. (A QR code only fits 32 rows at 1 pixel per module, which
+  is too small to scan reliably, so the 128x32 portal is text only.)
+
+The build-time network is optional: copy `wifi.ini.example` to `wifi.ini` and
+fill in your SSID and password. Without `wifi.ini` the setup portal is the only
+way to configure the device.
+
+If none of them connects within 20 seconds (`WIFI_CONNECT_TIMEOUT_MS`), or there
+are none, it starts the **setup portal**:
+
+1. The device scans for networks, then starts its own access point, named
+   `ESP-` plus 4 hex digits of the chip ID.
+2. The display shows a QR code for joining that network, with the name and
+   password beside it. The password is random each time. Point a phone's camera
+   at the code to join. (On a 128x32 display: the name, password and address as text.)
+3. Once a phone has joined, the QR code changes to the portal's address,
+   `http://192.168.4.1/`. Most phones open the page by themselves, because the
+   device answers every DNS lookup with its own address.
+4. Pick your network, type the password and save. The device stores them in the
+   ESP8266's own Wi-Fi config area in flash, restarts, and joins your network.
+
+If there were saved credentials that didn't work (for example, the router was
+off), the portal restarts the device after 5 minutes with nobody joined, to try
+again (`PORTAL_RETRY_MS`). With no credentials at all, it waits until it's set up.
+
+Headless, nobody can read a random password, so the portal's access point is
+open. To use a fixed password instead, add `-DPORTAL_AP_PASS=\"your-password\"`
+(8 to 63 characters) to `build_flags`.
+
+The saved credentials survive firmware uploads. `pio run -t erase` clears them.
+
+### Flash layout
+
+The firmware uses `eagle.flash.1m.ld`, which has no filesystem partition, so
+the space goes to the program (and the embedded website). Nothing here uses a
+filesystem: the portal's credentials are kept by the Wi-Fi SDK itself.
 
 ## Live data
 
 * `GET /ws` upgrades to a WebSocket. When a client connects, the device sends
   one binary frame right away, then one each time the uptime second changes.
 * Each frame is a `web_status_t` (see `include/interface.h`) serialized
-  big-endian by htcw_buffers: `uint32 uptime_seconds, uint32 free_bytes`.
+  big-endian by htcw_buffers: `uint32 uptime_seconds, uint32 free_bytes,
+  uint8 ws_clients` (the number of open WebSockets, shown on the page and the display).
   The browser decodes it with the generated `webStatusRead()`.
 * Up to `WS_MAX_CLIENTS` (default 4) sockets can be open at once. Ping, close
   and protocol errors are handled. A client that stops reading is dropped
@@ -52,7 +96,10 @@ You can attach an I2C based 128x64 or 128x32 SSD1306 display to the device.
 
 GPIO: SDA is 0, SCL is 2
 
-It will display the address, the uptime, and the free heap once connected.
+It will display the address, the uptime, the free heap, and the number of open
+WebSocket connections once connected.
+While the setup portal runs, it shows the portal's QR codes instead (see Wi-Fi setup).
+Without a display, the device runs headless.
 
 If using a 128x32 display define SSD1306_HALF
 
@@ -120,6 +167,11 @@ Environment variables for the PC program:
 * `PORT`: the port to listen on (default 8080; the `80` in `main.cpp` is ignored on the PC)
 * `BIND`: the address to listen on (default `127.0.0.1`). Use `0.0.0.0` to open it
   from your phone on the same network. Windows Firewall will ask the first time.
+* `PORTAL`: set to `1` to make the Wi-Fi connection "fail", so the setup portal
+  runs instead of the main site. The QR codes are printed in the console (they
+  scan from the screen). After 10 seconds the program acts as if a phone joined
+  and switches to the portal URL. Saving prints the credentials and exits, the
+  way the device restarts.
 
 ```
 set PORT=9000 && build\Release\clubhouse_host.exe        (cmd)
@@ -137,7 +189,7 @@ the program.
 `test/host/shim/` has small stand-ins for the parts of the Arduino core that
 `main.cpp` uses:
 
-* `Arduino.h`: `millis`, `micros64`, `delay`, `Serial`, `ESP.getFreeHeap`, `PROGMEM`
+* `Arduino.h`: `millis`, `micros64`, `delay`, `Serial`, `ESP.getFreeHeap`, `PROGMEM`, `pgm_read_byte`/`pgm_read_word`
 * `ESP8266WiFi.h`: `WiFiClient`/`WiFiServer` over Winsock2 or BSD sockets
 * `ESP8266mDNS.h`, `Wire.h`: no-ops
 * `bearssl/bearssl_hash.h`: maps BearSSL's SHA-1 onto `test/host/sha1.c`
@@ -148,9 +200,10 @@ preprocessor only:
 * `_WIN32`: Winsock2 instead of BSD sockets
 * `_MSC_VER`: `strncasecmp` maps to `_strnicmp`, and `HOST_PRINTF_FMT()` expands to nothing
 
-There are two more `#ifdef`s, both for MSVC:
-* `src/main.cpp`: a `MAYBE_UNUSED` macro, so the ESP8266 build is unchanged
-* `test/host/sha1.c`: defines `BYTE_ORDER`
+There is one more `#ifdef` for MSVC: `test/host/sha1.c` defines `BYTE_ORDER`.
+
+`src/net.cpp` and `src/ui.cpp` each have an `#ifdef ESP8266` section and a PC
+section, for Wi-Fi and the display.
 
 Linking:
 * Windows needs `ws2_32`. CMake adds it, and for PlatformIO
