@@ -33,43 +33,69 @@ cmdargParser.add_argument("--progmem", required= False, help = "Places generated
 cmdargs = cmdargParser.parse_args()
 
 res_c_runner = """const unsigned char* s = (const unsigned char*)path_and_query;
-int state = 1, accept = -1, bol = 1;
+int state = 1, bol = 1;
 for (;; s++) {
 	int at_end = *s == '\\0' || *s == '?';
-	if (bol && fsm_data[state + 1] != -1) state = fsm_data[state + 1];                         /* ^ */
-	if ((at_end || *s == fsm_data[0]) && fsm_data[state + 2] != -1) state = fsm_data[state + 2];     /* $ */
-	if (at_end) return fsm_data[state];
+	int b = bol, e = at_end || *s == fsm_data[0], n, acc, r;
+	for (;;) {	/* state header: h, then the count if h < 0, then accept, bol, eol as flags 1, 2, 4 say */
+		int h = fsm_data[state], to_bol = -1, to_eol = -1;
+		r = state + 1;
+		n = h >= 0 ? h >> 4 : fsm_data[r++];
+		acc = (h & 1) ? fsm_data[r++] : -1;
+		if (h & 2) to_bol = state + fsm_data[r++];
+		if (h & 4) to_eol = state + fsm_data[r++];
+		if (b && to_bol != -1) { state = to_bol; b = 0; continue; }	/* ^ */
+		if (e && to_eol != -1) { state = to_eol; b = e = 0; continue; }	/* $ */
+		break;
+	}
+	if (at_end) return acc;
 	int c = *s, next = -1;
-	const TYPE* r = fsm_data + state + 4;
-	for (int k = 0; k < fsm_data[state + 3] && c >= r[0]; k++, r += 3)
-		if (c <= r[1]) { next = r[2]; break; }
+	for (int k = 0; k < n; k++) {	/* sorted: min, max, jump, or -(c + 1), jump for a single c */
+		int lo = fsm_data[r++], hi;
+		if (lo < 0) { lo = -lo - 1; hi = lo; } else hi = fsm_data[r++];
+		if (c < lo) break;
+		if (c <= hi) { next = state + fsm_data[r]; break; }
+		r++;
+	}
 	if (next == -1) break;
 	state = next;
 	bol = (c == fsm_data[0]);
 }
-return accept;
+return -1;
 """
 
 res_c_runner_progmem = """#define FSM_AT(i) ((TYPE)PGM_READER(&fsm_data[(i)]))
 const unsigned char* s = (const unsigned char*)path_and_query;
 const int sep = FSM_AT(0);
-int state = 1, accept = -1, bol = 1;
+int state = 1, bol = 1;
 for (;; s++) {
 	int at_end = *s == '\\0' || *s == '?';
-	int t;
-	if (bol && (t = FSM_AT(state + 1)) != -1) state = t;                         /* ^ */
-	if ((at_end || *s == sep) && (t = FSM_AT(state + 2)) != -1) state = t;       /* $ */
-	if (at_end) return FSM_AT(state);
+	int b = bol, e = at_end || *s == sep, n, acc, r;
+	for (;;) {	/* state header: h, then the count if h < 0, then accept, bol, eol as flags 1, 2, 4 say */
+		int h = FSM_AT(state), to_bol = -1, to_eol = -1;
+		r = state + 1;
+		n = h >= 0 ? h >> 4 : FSM_AT(r++);
+		acc = (h & 1) ? FSM_AT(r++) : -1;
+		if (h & 2) to_bol = state + FSM_AT(r++);
+		if (h & 4) to_eol = state + FSM_AT(r++);
+		if (b && to_bol != -1) { state = to_bol; b = 0; continue; }	/* ^ */
+		if (e && to_eol != -1) { state = to_eol; b = e = 0; continue; }	/* $ */
+		break;
+	}
+	if (at_end) return acc;
 	int c = *s, next = -1;
-	int n = FSM_AT(state + 3);
-	int r = state + 4;
-	for (int k = 0; k < n && c >= FSM_AT(r); k++, r += 3)
-		if (c <= FSM_AT(r + 1)) { next = FSM_AT(r + 2); break; }
+	for (int k = 0; k < n; k++) {	/* sorted: min, max, jump, or -(c + 1), jump for a single c */
+		int lo = FSM_AT(r++), hi;
+		if (lo < 0) { lo = -lo - 1; hi = lo; } else hi = FSM_AT(r++);
+		if (c < lo) break;
+		if (c <= hi) { next = state + FSM_AT(r); break; }
+		r++;
+	}
 	if (next == -1) break;
 	state = next;
 	bol = (c == sep);
 }
-return accept;
+return -1;
 #undef FSM_AT
 """
 

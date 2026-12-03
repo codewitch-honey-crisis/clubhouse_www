@@ -677,8 +677,26 @@ def _dedup_sorted(s):
 # Compiler: turns a codepoint DFA into a code-unit DFA for a given encoding, minimizes it,
 # and flattens it into a single list of ints.
 #
-# Flat layout:
+# Flat layout (the default, "compact" format, Luthor 7 and later):
 #   dfa[0]            newline code unit in this encoding (used by ^ and $), -1 if none
+#   then per state, starting at offset 1 (the start state). s is the offset of the state's
+#   first element, and every jump is stored relative to it: target offset = s + delta.
+#     h               header. h >= 0: n = h >> 4 (n <= 7). h < 0: n is the next element.
+#                     Either way, h & 15 holds the flags:
+#                       1 accept follows, 2 bol follows, 4 eol follows,
+#                       8 compact ranges (see below)
+#     [n]             only when h < 0
+#     [accept]        rule index, when flag 1 is set; otherwise the state doesn't accept
+#     [bol]           delta of the state reached by the ^ edge, when flag 2 is set
+#     [eol]           delta of the state reached by the $ edge, when flag 4 is set
+#     n ranges        sorted by min, non-overlapping: min, max, delta
+#                     When flag 8 is set, a range of a single code unit c may instead be
+#                     stored as -(c + 1), delta (code units are never negative). Flag 8 is
+#                     only used on states with at most 8 ranges, so states with more ranges
+#                     always have fixed 3-element ranges and can be binary-searched.
+#
+# Legacy layout (Luthor 6 and earlier; Compiler.compile(..., legacy=True), luthor.py --legacy):
+#   dfa[0]            newline code unit, -1 if none
 #   then per state, starting at offset 1 (the start state):
 #     accept          rule index, or -1
 #     bol             offset of the state reached by the ^ edge, or -1
@@ -692,11 +710,24 @@ class Compiler:
     """Static-only, like the C# static class. Entry point: Compiler.compile."""
 
     @staticmethod
-    def compile(cp_dfa, encoding="UTF-8", minimize=True):
+    def compile(cp_dfa, encoding="UTF-8", minimize=True, legacy=False):
         states, newline = Compiler._transform(cp_dfa.states, encoding, cp_dfa.error_id)
         if minimize:
             states = Compiler._minimize(states)
+        if legacy:
+            return Compiler._flatten_legacy(states, newline)
         return Compiler._flatten(states, newline)
+
+    @staticmethod
+    def element_width(table):
+        """The smallest signed element width, in bits (8, 16 or 32), that holds every element of table."""
+        width = 8
+        for n in table:
+            if n > 32767 or n < -32768:
+                return 32
+            if n > 127 or n < -128:
+                width = 16
+        return width
 
     # ---------------- encoding transform ----------------
 
@@ -1016,8 +1047,62 @@ class Compiler:
 
     HEADER = 1  # ints before the start state
 
+    # compact format
+    FLAG_ACCEPT, FLAG_BOL, FLAG_EOL, FLAG_COMPACT, FLAG_MASK = 1, 2, 4, 8, 15
+    MAX_INLINE_COUNT = 7     # largest n that fits in the header itself
+    MAX_COMPACT_RANGES = 8   # states with more ranges keep fixed 3-element ranges
+
+    @staticmethod
+    def _is_compact(st):
+        return len(st.moves) <= Compiler.MAX_COMPACT_RANGES and any(lo == hi for lo, hi, _ in st.moves)
+
+    @staticmethod
+    def _state_size(st):
+        n = len(st.moves)
+        size = 1 + (n > Compiler.MAX_INLINE_COUNT) + (st.accept >= 0) + (st.bol >= 0) + (st.eol >= 0)
+        compact = Compiler._is_compact(st)
+        for lo, hi, _ in st.moves:
+            size += 2 if compact and lo == hi else 3
+        return size
+
     @staticmethod
     def _flatten(states, newline):
+        # A state's size doesn't depend on where anything is, so the offsets can be laid out first.
+        off = []
+        size = Compiler.HEADER
+        for st in states:
+            off.append(size)
+            size += Compiler._state_size(st)
+        dfa = [newline]
+        for s, st in enumerate(states):
+            n = len(st.moves)
+            compact = Compiler._is_compact(st)
+            flags = ((Compiler.FLAG_ACCEPT if st.accept >= 0 else 0) | (Compiler.FLAG_BOL if st.bol >= 0 else 0)
+                     | (Compiler.FLAG_EOL if st.eol >= 0 else 0) | (Compiler.FLAG_COMPACT if compact else 0))
+            if n <= Compiler.MAX_INLINE_COUNT:
+                dfa.append(n << 4 | flags)
+            else:
+                dfa.append(flags - 16)  # -16..-1, and still (h & 15) == flags
+                dfa.append(n)
+            if st.accept >= 0:
+                dfa.append(st.accept)
+            if st.bol >= 0:
+                dfa.append(off[st.bol] - off[s])
+            if st.eol >= 0:
+                dfa.append(off[st.eol] - off[s])
+            for lo, hi, to in st.moves:
+                if compact and lo == hi:
+                    dfa.append(-lo - 1)
+                else:
+                    dfa.append(lo)
+                    dfa.append(hi)
+                dfa.append(off[to] - off[s])
+            if len(dfa) != (off[s + 1] if s + 1 < len(states) else size):
+                raise RuntimeError("state size mismatch")
+        return dfa
+
+    @staticmethod
+    def _flatten_legacy(states, newline):
         off = []
         size = Compiler.HEADER
         for st in states:
@@ -1241,7 +1326,7 @@ _USAGE = """luthor v{version}
 A DFA lexer generator tool
 
 Usage: luthor.py <rules-file|pattern> [--encoding <encoding>] [--no-error] [--unicode] [--graph <graph-file>] [--vertical]
-        [--dpi <dpi>]
+        [--dpi <dpi>] [--legacy]
 
     <rules-file|pattern>       text file containing regex rules, one per line, in the format 'name = pattern' or '#
                                comment' at the start of each line, or a single pattern to match
@@ -1251,6 +1336,7 @@ Usage: luthor.py <rules-file|pattern> [--encoding <encoding>] [--no-error] [--un
     -g, --graph <graph-file>   generate a DFA graph (requires GraphViz in your PATH)
     -v, --vertical             use vertical DFA graphs
     -d, --dpi <dpi>            use the indicated DPI for graphs. Defaults to 300.
+    -l, --legacy               emit the table in the legacy (Luthor 6 and earlier) format
 """
 
 
@@ -1271,6 +1357,7 @@ class _Options:
         self.graph = None
         self.vertical = False
         self.dpi = 300
+        self.legacy = False
 
 
 def _parse_options(argv):
@@ -1279,7 +1366,7 @@ def _parse_options(argv):
     opts = _Options()
     opts.input = argv[0]
     flags = {"-n": "no_error", "--no-error": "no_error", "-u": "unicode", "--unicode": "unicode",
-             "-v": "vertical", "--vertical": "vertical"}
+             "-v": "vertical", "--vertical": "vertical", "-l": "legacy", "--legacy": "legacy"}
     valued = {"-e": "encoding", "--encoding": "encoding", "-g": "graph", "--graph": "graph",
               "-d": "dpi", "--dpi": "dpi"}
     seen = set()
@@ -1376,14 +1463,11 @@ def main(argv):
             Graph.render_to_file(dfa, opts.graph, GraphOptions(dpi=opts.dpi, vertical=opts.vertical))
             print(f"The graph was written to {opts.graph}.", file=sys.stderr)
 
-        array = Compiler.compile(dfa, opts.encoding)
+        array = Compiler.compile(dfa, opts.encoding, legacy=opts.legacy)
+        if opts.legacy:
+            print("The legacy table format is in use.", file=sys.stderr)
         print(f"The array has {len(array)} elements.", file=sys.stderr)
-        width = 8
-        for n in array:
-            if width == 8 and n > 127:
-                width = 16
-            if width == 16 and n > 32767:
-                width = 32
+        width = Compiler.element_width(array)
         print(f"The array element width is {width} bits.", file=sys.stderr)
         out = []
         last = len(array) - 1
