@@ -33,6 +33,13 @@
 #define WS_PATH "/ws"
 // drop a client whose send buffer stays full this many pushes in a row
 #define WS_MAX_STALLS 5
+// Battery: when loop() had nothing to do, it pauses this long instead of
+// spinning, so the CPU isn't polling flat out between requests. A new request
+// waits at most this long to be picked up (TCP keeps it queued meanwhile), and
+// the once-a-second push still goes out on time. 0 turns it off.
+#ifndef LOOP_IDLE_MS
+#define LOOP_IDLE_MS 5
+#endif
 
 static WiFiServer server(80);
 static uint64_t start_us = 0;
@@ -411,6 +418,13 @@ void setup() {
         Serial.println("mDNS failed to start");
     }
     ui_update(st,host);
+#ifdef ESP8266
+    // Modem sleep: the radio powers down between the router's beacons and the
+    // router holds our packets meanwhile, so the connection, HTTP and the
+    // WebSockets all keep working, with a few ms of added latency at most.
+    // (Light and deep sleep are avoided: they stall or drop the server.)
+    WiFi.setSleepMode(WIFI_MODEM_SLEEP);
+#endif
     server.begin();
     start_us = micros64();
 }
@@ -426,12 +440,15 @@ void loop() {
             handle_client(client);
             client.flush();
             client.stop();
+        } else if (LOOP_IDLE_MS > 0) {
+            delay(LOOP_IDLE_MS);
         }
         return;
     }
     MDNS.update();
 
     WiFiClient client = server.accept();
+    const bool busy = (bool)client;
     if (client) {
         if (!handle_client(client)) {
             client.flush();  // wait for outgoing data to go out
@@ -449,7 +466,8 @@ void loop() {
     if (second != last_pushed_second) {
         last_pushed_second = second;
         broadcast_status();
-
     }
-
+    if (!busy && LOOP_IDLE_MS > 0) {
+        delay(LOOP_IDLE_MS);
+    }
 }

@@ -129,6 +129,24 @@ Without a display, the device runs headless.
 
 If using a 128x32 display define SSD1306_HALF
 
+To save power, the display is only sent what changed: each status line
+remembers what it shows, only the characters that differ are redrawn, and only
+the columns and pages that cover them go over I2C (usually one digit of the
+uptime, 16 to 32 bytes instead of the whole 512 to 1024 byte frame). Nothing is
+sent when nothing changed.
+
+Power-related build flags:
+* `SSD1306_CONTRAST` (default `0x7F`): panel brightness. An OLED draws less
+  current at lower brightness, so try `0x20`-`0x40` on battery.
+* `UI_I2C_CLOCK` (default `400000`): the display's I2C clock. Use `100000` if long
+  wires give you trouble.
+* `LOOP_IDLE_MS` (default `5`): how long `loop()` pauses when it had nothing to
+  do. `0` turns it off.
+
+The Wi-Fi radio stays in modem sleep (it naps between the router's beacons).
+Light and deep sleep aren't used, because they would stall or drop web requests
+and WebSockets.
+
 ## UI development on a PC
 
 ```
