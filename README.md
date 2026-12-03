@@ -38,6 +38,9 @@ At boot the device tries, in order:
 
 * **With a 128x64 display:** the network saved by the setup portal, then the
   build-time network
+
+![website](./config.png)
+
 * **Headless, or with a 128x32 display:** the build-time network, then the one
   saved by the portal. (A QR code only fits 32 rows at 1 pixel per module, which
   is too small to scan reliably, so the 128x32 portal is text only.)
@@ -68,7 +71,30 @@ Headless, nobody can read a random password, so the portal's access point is
 open. To use a fixed password instead, add `-DPORTAL_AP_PASS=\"your-password\"`
 (8 to 63 characters) to `build_flags`.
 
-The saved credentials survive firmware uploads. `pio run -t erase` clears them.
+### Starting over
+
+The portal's saved credentials survive firmware uploads. To clear them, erase
+the whole flash, then upload again (the erase removes the firmware too):
+
+```
+pio run -e esp01_1m -t erase
+pio run -e esp01_1m -t upload
+```
+
+Credentials from `wifi.ini` are compiled into the firmware, so erasing doesn't
+remove them. To test the portal, rename `wifi.ini` (to `wifi.ini.off`, say),
+then build and upload again.
+
+The serial log shows where the credentials it tries came from:
+
+```
+Connecting to "YourNetwork" (build)    from wifi.ini
+Connecting to "YourNetwork" (saved)    from the portal, in flash
+```
+
+With nothing to try, it logs `No Wi-Fi credentials: starting the setup portal`.
+To test the "saved network doesn't work" case instead, switch off the network or
+change its password: the portal starts after the connection timeout.
 
 ### Flash layout
 
@@ -209,4 +235,3 @@ Linking:
 * Windows needs `ws2_32`. CMake adds it, and for PlatformIO
   `test/host/native_env.py` does.
 * MinGW builds are linked `-static`, so the `.exe` runs without MinGW's DLLs.
-
