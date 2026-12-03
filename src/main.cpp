@@ -333,8 +333,12 @@ void setup() {
     host[0]='\0';
     Serial.begin(115200);
     Serial.println();
+    web_status_t st;
+    st.free_bytes = 0;
+    st.uptime_seconds = 0;
+    
     ui_init();
-    ui_update();
+    ui_update(st,host);
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_SSID, WIFI_PASS);
     Serial.print("Connecting");
@@ -353,9 +357,6 @@ void setup() {
         snprintf(host,sizeof(host),"%d.%d.%d.%d",ip[0], ip[1], ip[2], ip[3]);
         Serial.println("mDNS failed to start");
     }
-    web_status_t st;
-    st.free_bytes = 0;
-    st.uptime_seconds = 0;
     ui_update(st,host);
     server.begin();
     start_us = micros64();
