@@ -158,8 +158,8 @@ Power-related build flags:
   DNS answers quickly and its sign-in page pops up.
 
 The Wi-Fi radio stays in modem sleep (it naps between the router's beacons).
-Light and deep sleep aren't used, because they would stall or drop web requests
-and WebSockets.
+Deep sleep isn't used, because it drop web requests and WebSockets.
+Light sleep is used if `POWER_SAVE` is defined. Also when that is defined `LOOP_IDLE_MS` defaults to 100 instead of 5 to allow light sleep to happen
 
 ## UI development on a PC
 
