@@ -28,7 +28,7 @@ static inline int qr_layout(const char* text, int px, uint8_t* buf, qr_code::cod
     return best_scale;
 }
 
-#ifdef ESP8266
+#if defined(ESP8266) && !defined(SSD1306_NONE)
 #include <Wire.h>
 #include <gfx.h>
 using namespace gfx;
@@ -516,6 +516,9 @@ retry:
     }
 }
 #else
+#ifdef ESP8266
+#include <Arduino.h>
+#else
 // PC build: no display. The portal screens are printed to the console instead,
 // QR code included (light modules as blocks, so it scans off a dark terminal).
 #include <stdio.h>
@@ -539,7 +542,7 @@ static void print_qr(const char* text) {
     }
     fflush(stdout);
 }
-
+#endif
 void ui_init() {
 }
 void ui_update(const web_status_t& status, const char* host_str)
@@ -554,14 +557,20 @@ bool ui_can_show_qr() {
     return false;
 }
 void ui_show_portal_join(const char* qr_text, const char* ssid, const char* pass, const char* url) {
+#ifndef ESP8266
     printf("ui: [join] Wi-Fi \"%s\" password \"%s\", then %s (QR: %s)\n", ssid, pass, url, qr_text);
     print_qr(qr_text);
+#endif
 }
 void ui_show_portal_open(const char* qr_text, const char* url) {
+#ifndef ESP8266
     printf("ui: [open] %s\n", url);
     print_qr(qr_text);
+#endif
 }
 void ui_show_message(const char* line1, const char* line2) {
+#ifndef ESP8266
     printf("ui: %s / %s\n", line1, line2);
+#endif
 }
 #endif
