@@ -136,7 +136,9 @@ WebSocket connections once connected.
 While the setup portal runs, it shows the portal's QR codes instead (see Wi-Fi setup).
 Without a display, the device runs headless.
 
-If using a 128x32 display define SSD1306_HALF
+If using a 128x32 display define `SSD1306_HALF`
+
+You can save some flash and RAM if running headless by defining `SSD1306_NONE`, otherwise a screen will be used if present
 
 To save power, the display is only sent what changed: each status line
 remembers what it shows, only the characters that differ are redrawn, and only
