@@ -335,7 +335,7 @@ void ui_update(const web_status_t& status, const char* host)
     char uptime[UI_LINE_MAX], mem[UI_LINE_MAX], ws[UI_LINE_MAX];
     const unsigned long up = status.uptime_seconds;
     snprintf(uptime, sizeof(uptime), "%02lu:%02lu:%02lu", up / 3600, (up % 3600) / 60, up % 60);
-    snprintf(mem, sizeof(mem), "%0.2fKB", status.free_bytes / 1024.f);
+    snprintf(mem, sizeof(mem), "%0.2fKB", (81920-status.free_bytes) / 1024.f);
     snprintf(ws, sizeof(ws), ws_fmt, (unsigned)status.ws_clients);
     const char* const texts[UI_STATUS_LINES] = {host, uptime, mem, ws};
     // each line starts on the row after the previous one ends

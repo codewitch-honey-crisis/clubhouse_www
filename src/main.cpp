@@ -38,7 +38,11 @@
 // waits at most this long to be picked up (TCP keeps it queued meanwhile), and
 // the once-a-second push still goes out on time. 0 turns it off.
 #ifndef LOOP_IDLE_MS
+#ifdef POWER_SAVE
+#define LOOP_IDLE_MS 100
+#else
 #define LOOP_IDLE_MS 5
+#endif
 #endif
 
 static WiFiServer server(80);
@@ -46,6 +50,8 @@ static uint64_t start_us = 0;
 static char host[64];
 // true when no network could be joined and the setup portal is running instead
 static bool portal_mode = false;
+// true when mDNS service is running
+static bool mdns_enabled = false;
 // ---- status -------------------------------------------------------------
 static uint32_t uptime_seconds() {
     return (uint32_t)((micros64() - start_us) / 1000000ULL);
@@ -397,6 +403,7 @@ void setup() {
     ui_update(st,host);
     snprintf(host, sizeof(host), "%s.local", MDNS_NAME);
     bool had_creds = false;
+    WiFi.hostname(MDNS_NAME);
     if (!connect_wifi(&had_creds)) {
         Serial.println(had_creds ? "Couldn't connect: starting the setup portal"
                                  : "No Wi-Fi credentials: starting the setup portal");
@@ -408,22 +415,32 @@ void setup() {
     host[0] = '\0';
     IPAddress ip = WiFi.localIP();
     Serial.printf("\nhttp://%d.%d.%d.%d/\n", ip[0], ip[1], ip[2], ip[3]);
+#ifndef POWER_SAVE
     if (MDNS.begin(MDNS_NAME)) {
 
         MDNS.addService("http", "tcp", 80);
         snprintf(host,sizeof(host), "%s.local", MDNS_NAME);
         Serial.printf("%s.local/\n", MDNS_NAME);
+        mdns_enabled = true;
     } else {
         snprintf(host,sizeof(host),"%d.%d.%d.%d",ip[0], ip[1], ip[2], ip[3]);
         Serial.println("mDNS failed to start");
     }
+#else
+        snprintf(host,sizeof(host),"%d.%d.%d.%d",ip[0], ip[1], ip[2], ip[3]);
+        Serial.println("Power saving enabled, no mDNS");
+#endif
     ui_update(st,host);
 #ifdef ESP8266
     // Modem sleep: the radio powers down between the router's beacons and the
     // router holds our packets meanwhile, so the connection, HTTP and the
     // WebSockets all keep working, with a few ms of added latency at most.
-    // (Light and deep sleep are avoided: they stall or drop the server.)
-    WiFi.setSleepMode(WIFI_MODEM_SLEEP);
+    // (deep sleep is avoided: it stalls or drops the server.)
+#ifdef POWER_SAVE
+    WiFi.setSleepMode(WIFI_LIGHT_SLEEP); 
+#else
+    WiFi.setSleepMode(WIFI_MODEM_SLEEP, 3); 
+#endif
 #endif
     server.begin();
     start_us = micros64();
@@ -445,7 +462,9 @@ void loop() {
         }
         return;
     }
-    MDNS.update();
+    if(mdns_enabled) {
+        MDNS.update();
+    }
 
     WiFiClient client = server.accept();
     const bool busy = (bool)client;

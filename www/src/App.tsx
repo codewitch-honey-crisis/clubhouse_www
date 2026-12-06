@@ -20,8 +20,8 @@ export default function App() {
           <b>{status ? formatUptime(status.uptimeSeconds) : '—'}</b>
         </div>
         <div>
-          <span>Free heap</span>
-          <b>{status ? formatBytes(status.freeBytes) : '—'}</b>
+          <span>Used heap</span>
+          <b>{status ? formatBytes(81920-status.freeBytes) : '—'}</b>
         </div>
         <div className="wide">
           <span>Live connections</span>
