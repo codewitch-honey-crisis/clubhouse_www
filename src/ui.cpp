@@ -260,10 +260,6 @@ static uint16_t text_width(const char* text, size_t len) {
     return area.width;
 }
 
-static bool same_rect(const rect16& a, const rect16& b) {
-    return a.x1 == b.x1 && a.y1 == b.y1 && a.x2 == b.x2 && a.y2 == b.y2;
-}
-
 // draws a horizontally centered line (optional icon, then text) at row y,
 // touching only the pixels that differ from what the line showed before.
 // Returns the bottom of the line.
@@ -292,7 +288,7 @@ static int16_t put_line(ui_line& ln, int16_t y, const ui_icon_t* icon, const cha
     if (ln.valid && 0 == strcmp(ln.text, text)) {
         return area.y2;  // unchanged
     }
-    if (ln.valid && same_rect(ln.area, area) && strlen(ln.text) == len) {
+    if (ln.valid && ln.area == area && strlen(ln.text) == len) {
         // Same size and place (the usual case: "00:12:34" -> "00:12:35"), so
         // only the run of characters that differs is cleared and redrawn.
         size_t first = 0;
