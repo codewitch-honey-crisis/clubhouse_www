@@ -20,7 +20,7 @@ bool net_connect(const char* ssid, const char* pass, uint32_t timeout_ms);
 size_t net_scan(char (*out)[NET_SSID_MAX + 1], size_t max);
 // Starts the soft AP and the catch-all DNS server. pass may be "" for an open AP.
 bool net_ap_begin(const char* ssid, const char* pass);
-// The portal's root URL, e.g. "http://192.168.4.1/"
+// The portal's root URL, e.g. "http://4.3.2.1/"
 void net_ap_url(char* out, size_t size);
 // Number of phones/PCs currently joined to the soft AP
 int net_ap_station_count();

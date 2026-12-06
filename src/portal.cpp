@@ -137,6 +137,11 @@ void portal_update() {
     if (now - last_poll >= 250) {
         last_poll = now;
         int stations = net_ap_station_count();
+#ifdef PORTAL_DEBUG
+        if (stations != last_stations) {
+            Serial.printf("portal: %d device(s) joined\n", stations);
+        }
+#endif
         if ((stations > 0) != (last_stations > 0)) {
             if (stations > 0) {
                 show_open();
@@ -259,6 +264,9 @@ static void redirect_home(WiFiClient& client) {
 }
 
 void portal_handle_request(WiFiClient& client, const char* method, const char* uri, const char* body) {
+#ifdef PORTAL_DEBUG
+    Serial.printf("http: %s %s from %s\n", method, uri, client.remoteIP().toString().c_str());
+#endif
     size_t plen = strcspn(uri, "?");
     if (0 == strcmp(method, "POST") && plen == 5 && 0 == strncmp(uri, "/save", 5)) {
         if (save_pending) {  // a double submit
@@ -284,5 +292,8 @@ void portal_handle_request(WiFiClient& client, const char* method, const char* u
     }
     // everything else, including the phones' captive portal probes
     // (/generate_204, /hotspot-detect.html, /connecttest.txt...), goes to the form
+#ifdef PORTAL_DEBUG
+    Serial.printf("http: -> 302 to %s\n", portal_url);
+#endif
     redirect_home(client);
 }

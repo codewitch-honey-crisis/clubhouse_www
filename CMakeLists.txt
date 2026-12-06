@@ -86,6 +86,7 @@ add_executable(clubhouse_host
     ${ROOT}/src/portal.cpp
     ${ROOT}/src/httpd_send.cpp
     ${ROOT}/src/ws_proto.c
+    ${ROOT}/src/dns_reply.c
     ${GEN_C}
     ${ROOT}/test/host/sha1.c
     ${ROOT}/test/host/shim/host_main.cpp)

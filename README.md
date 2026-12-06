@@ -58,8 +58,17 @@ are none, it starts the **setup portal**:
    password beside it. The password is random each time. Point a phone's camera
    at the code to join. (On a 128x32 display: the name, password and address as text.)
 3. Once a phone has joined, the QR code changes to the portal's address,
-   `http://192.168.4.1/`. Most phones open the page by themselves, because the
-   device answers every DNS lookup with its own address.
+   `http://4.3.2.1/`. Most phones open the page by themselves, because the
+   device answers every DNS lookup with its own address. (Lookups for other
+   record types, such as IPv6 addresses, get "no records" rather than "no such
+   name", which some phones would take to mean the name doesn't exist at all.)
+   If the page doesn't open, scan the QR code.
+
+   The address isn't a private one like `192.168.4.1` on purpose: Samsung phones
+   (and other Android phones with the same option turned on) skip their
+   captive portal check when its hostname resolves to a private address, so the
+   page would never pop up. The setup network has no internet, so borrowing a
+   public address does no harm. Build with `-DNET_AP_IP=192,168,4,1` to change it.
 4. Pick your network, type the password and save. The device stores them in the
    ESP8266's own Wi-Fi config area in flash, restarts, and joins your network.
 
@@ -142,6 +151,9 @@ Power-related build flags:
   wires give you trouble.
 * `LOOP_IDLE_MS` (default `5`): how long `loop()` pauses when it had nothing to
   do. `0` turns it off.
+* `PORTAL_IDLE_MS` (default `5`): the same pause while the setup portal runs.
+  It's kept short even with `POWER_SAVE`, so a phone that just joined gets its
+  DNS answers quickly and its sign-in page pops up.
 
 The Wi-Fi radio stays in modem sleep (it naps between the router's beacons).
 Light and deep sleep aren't used, because they would stall or drop web requests

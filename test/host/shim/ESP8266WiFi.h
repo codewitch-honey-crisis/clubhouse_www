@@ -185,6 +185,7 @@ struct IPAddress {
 
 struct WiFiClass {
     void mode(int) {}
+    inline bool hostname(const char*) { return true; }
     void begin(const char*, const char*) {}
     int status() { return WL_CONNECTED; }
     IPAddress localIP() { return IPAddress(); }

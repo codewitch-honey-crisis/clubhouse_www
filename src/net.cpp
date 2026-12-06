@@ -14,14 +14,80 @@ static void copy_line(char* dst, size_t dst_size, const char* src, size_t src_le
 #ifdef ESP8266
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
-#include <DNSServer.h>
+#include <WiFiUdp.h>
+#include "dns_reply.h"
 extern "C" {
 #include <user_interface.h>
 }
 
-static DNSServer dns;
+// The portal's catch-all DNS server (see dns_reply.h for why it isn't the
+// core's DNSServer). Static buffer: no heap use per query.
+#ifndef NET_DNS_TTL
+#define NET_DNS_TTL 10  // seconds; short, so phones don't hold on to it
+#endif
+#ifndef NET_DNS_MAX_PER_UPDATE
+#define NET_DNS_MAX_PER_UPDATE 16  // so a flood can't stall the web server
+#endif
+// The setup access point's own address, as four comma-separated numbers.
+// It's deliberately NOT a private address (192.168.x.x, 10.x.x.x, 172.16-31.x.x):
+// Samsung phones (and other Androids with the same option on) skip the captive
+// portal check when the check's hostname resolves to a private address, so the
+// sign-in page never pops up. 4.3.2.1 is a public address, but the setup network
+// has no internet, so the only side effect is that the real 4.3.2.1 can't be
+// reached from a phone joined to it during setup. Use e.g. -DNET_AP_IP=192,168,4,1
+// to go back to a private address.
+#ifndef NET_AP_IP
+#define NET_AP_IP 4, 3, 2, 1
+#endif
+static const IPAddress ap_ip(NET_AP_IP);
+static WiFiUDP dns_udp;
+static uint8_t dns_buf[DNS_BUFFER_SIZE];
 static bool dns_running = false;
-static const IPAddress ap_ip(192, 168, 4, 1);
+#ifdef PORTAL_DEBUG
+// prints a query and what we answered: "dns: AAAA captive.apple.com -> no records"
+static void dns_log(const uint8_t* msg, size_t query_len, size_t reply_len) {
+    if (reply_len == 0) {
+        Serial.printf("dns: %u byte packet from %s ignored\n", (unsigned)query_len,
+                      dns_udp.remoteIP().toString().c_str());
+        return;
+    }
+    const uint8_t rcode = msg[3] & 0x0F;
+    if (rcode != 0 || reply_len < 12 + 5) {
+        Serial.printf("dns: query from %s -> error %u\n", dns_udp.remoteIP().toString().c_str(), rcode);
+        return;
+    }
+    // the question is still intact in the reply
+    char name[256];
+    size_t n = 0, pos = 12;
+    while (pos < reply_len && msg[pos] != 0) {
+        const uint8_t label = msg[pos++];
+        if (n > 0 && n + 1 < sizeof(name)) name[n++] = '.';
+        for (uint8_t i = 0; i < label && pos < reply_len; ++i, ++pos) {
+            const char c = (char)msg[pos];
+            if (n + 1 < sizeof(name)) name[n++] = (c > 32 && c < 127) ? c : '?';
+        }
+    }
+    name[n] = '\0';
+    ++pos;
+    const unsigned qtype = pos + 2 <= reply_len ? ((unsigned)msg[pos] << 8 | msg[pos + 1]) : 0;
+    const char* type;
+    char type_num[8];
+    switch (qtype) {
+        case 1: type = "A"; break;
+        case 12: type = "PTR"; break;
+        case 16: type = "TXT"; break;
+        case 28: type = "AAAA"; break;
+        case 33: type = "SRV"; break;
+        case 64: type = "SVCB"; break;
+        case 65: type = "HTTPS"; break;
+        case 255: type = "ANY"; break;
+        default: snprintf(type_num, sizeof(type_num), "%u", qtype); type = type_num; break;
+    }
+    const bool answered = msg[6] != 0 || msg[7] != 0;
+    Serial.printf("dns: %s %s from %s -> %s\n", type, name, dns_udp.remoteIP().toString().c_str(),
+                  answered ? ap_ip.toString().c_str() : "no records");
+}
+#endif
 
 bool net_load_saved_creds(char* ssid, char* pass) {
     struct station_config conf;
@@ -120,8 +186,7 @@ bool net_ap_begin(const char* ssid, const char* pass) {
         return false;
     }
     // answer every name with our address, so phones detect a captive portal
-    dns.setErrorReplyCode(DNSReplyCode::NoError);
-    dns_running = dns.start(53, "*", ap_ip);
+    dns_running = dns_udp.begin(53) == 1;
     return true;
 }
 
@@ -134,8 +199,33 @@ int net_ap_station_count() {
 }
 
 void net_ap_update() {
-    if (dns_running) {
-        dns.processNextRequest();
+    if (!dns_running) {
+        return;
+    }
+    // a phone sends a burst of lookups right after it joins, so answer
+    // everything that's waiting, not just one query per loop()
+    const uint8_t ip[4] = {ap_ip[0], ap_ip[1], ap_ip[2], ap_ip[3]};
+    for (int i = 0; i < NET_DNS_MAX_PER_UPDATE; ++i) {
+        const int size = dns_udp.parsePacket();
+        if (size <= 0) {
+            break;
+        }
+        if (size > DNS_QUERY_MAX) {
+            continue;  // not plain DNS; parsePacket() skips the rest
+        }
+        const int len = dns_udp.read(dns_buf, DNS_QUERY_MAX);
+        if (len <= 0) {
+            continue;
+        }
+        const size_t out = dns_reply(dns_buf, (size_t)len, sizeof(dns_buf), ip, NET_DNS_TTL);
+#ifdef PORTAL_DEBUG
+        dns_log(dns_buf, (size_t)len, out);
+#endif
+        if (out > 0) {
+            dns_udp.beginPacket(dns_udp.remoteIP(), dns_udp.remotePort());
+            dns_udp.write(dns_buf, out);
+            dns_udp.endPacket();
+        }
     }
 }
 

@@ -45,6 +45,13 @@
 #endif
 #endif
 
+// The setup portal pauses for less: the access point's radio is on the whole
+// time anyway, and a phone that just joined sends a burst of DNS lookups that
+// need quick answers for its sign-in page to pop up.
+#ifndef PORTAL_IDLE_MS
+#define PORTAL_IDLE_MS 5
+#endif
+
 static WiFiServer server(80);
 static uint64_t start_us = 0;
 static char host[64];
@@ -457,8 +464,8 @@ void loop() {
             handle_client(client);
             client.flush();
             client.stop();
-        } else if (LOOP_IDLE_MS > 0) {
-            delay(LOOP_IDLE_MS);
+        } else if (PORTAL_IDLE_MS > 0) {
+            delay(PORTAL_IDLE_MS);
         }
         return;
     }
