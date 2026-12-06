@@ -159,7 +159,7 @@ Power-related build flags:
 
 The Wi-Fi radio stays in modem sleep (it naps between the router's beacons).
 Deep sleep isn't used, because it drop web requests and WebSockets.
-Light sleep is used if `POWER_SAVE` is defined. Also when that is defined `LOOP_IDLE_MS` defaults to 100 instead of 5 to allow light sleep to happen
+Light sleep is used if `POWER_SAVE` is defined. Also when that is defined `LOOP_IDLE_MS` defaults to 100 instead of 5 to allow light sleep to happen.
 
 ## UI development on a PC
 
