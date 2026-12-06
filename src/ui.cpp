@@ -69,17 +69,18 @@ using frame_color_t = gfx::color<frame_buffer_t::pixel_type>;
 #define UI_I2C_CLOCK 400000
 #endif
 
-#if SSD1306_HEIGHT == 32
+// count, then {command, argument count, arguments...}. The two panel sizes
+// differ only in the multiplex ratio and the COM pin configuration.
 const uint8_t ssd1306_init[] PROGMEM = {
     17,
     0xAE, 0,
-    0xA8, 1, 0x1F,
+    0xA8, 1, SSD1306_HEIGHT - 1,                  // multiplex ratio
     0x20, 1, 0x00,
     0x40, 0,
     0xD3, 1, 0x00,
     0xA1, 0,
     0xC8, 0,
-    0xDA, 1, 0x02,
+    0xDA, 1, SSD1306_HEIGHT == 64 ? 0x12 : 0x02,  // COM pins
     0x81, 1, SSD1306_CONTRAST,
     0xA4, 0,
     0xA6, 0,
@@ -89,30 +90,11 @@ const uint8_t ssd1306_init[] PROGMEM = {
     0x8D, 1, 0x14,
     0x2E, 0,
     0xAF, 0};
-#endif
-#if SSD1306_HEIGHT == 64
-const uint8_t ssd1306_init[] PROGMEM = {
-    17,
-    0xAE, 0,
-    0xA8, 1, 0x3F,
-    0x20, 1, 0x00,
-    0x40, 0,
-    0xD3, 1, 0x00,
-    0xA1, 0,
-    0xC8, 0,
-    0xDA, 1, 0x12,
-    0x81, 1, SSD1306_CONTRAST,
-    0xA4, 0,
-    0xA6, 0,
-    0xD5, 1, 0x80,
-    0xD9, 1, 0xc2,
-    0xDB, 1, 0x20,
-    0x8D, 1, 0x14,
-    0x2E, 0,
-    0xAF, 0};
-#endif
 
 static constexpr const gfx::size16 frame_buffer_size(128,SSD1306_HEIGHT);
+// The whole panel. Layout is done in signed coordinates: a line wider than the
+// panel centers to a negative x, which an unsigned rect16 would wrap around.
+static constexpr srect16 screen_rect(0, 0, frame_buffer_size.width - 1, frame_buffer_size.height - 1);
 static uint8_t frame_buffer_data[frame_buffer_t::sizeof_buffer(frame_buffer_size)];
 static frame_buffer_t frame_buffer(frame_buffer_size,frame_buffer_data);
 static const_buffer_stream text_font_stream(FONT_NAME,sizeof(FONT_NAME));
@@ -130,41 +112,18 @@ static uint8_t ssd1306_addr = 0x3C;
 // drawing call below reports the area it touched, and ui_flush() sends just
 // the 8-row pages and columns covering that area (usually a single digit of
 // the uptime, 8x16 pixels = 16 bytes, instead of the whole 1KB frame).
-static rect16 dirty_rect;
+static srect16 dirty_rect;  // always on screen
 static bool dirty_any = false;
 
-// A line wider than the panel centers to a negative x, which wraps around in a
-// rect16. Read the coordinates as signed and clip them to the screen.
-// Returns false if nothing is left.
-static bool on_screen(const rect16& r, rect16* out) {
-    int16_t x1 = (int16_t)r.x1, y1 = (int16_t)r.y1, x2 = (int16_t)r.x2, y2 = (int16_t)r.y2;
-    if (x1 > x2) { int16_t t = x1; x1 = x2; x2 = t; }
-    if (y1 > y2) { int16_t t = y1; y1 = y2; y2 = t; }
-    const int16_t w = (int16_t)frame_buffer.dimensions().width;
-    const int16_t h = (int16_t)frame_buffer.dimensions().height;
-    if (x2 < 0 || y2 < 0 || x1 >= w || y1 >= h) {
-        return false;
-    }
-    *out = rect16(x1 < 0 ? 0 : x1, y1 < 0 ? 0 : y1, x2 >= w ? w - 1 : x2, y2 >= h ? h - 1 : y2);
-    return true;
-}
-
-static void mark_dirty(const rect16& r) {
-    rect16 c;
-    if (!on_screen(r, &c)) {
+// clears the part of r that's on screen and marks it for the next flush
+static void clear_area(const srect16& r) {
+    if (!r.intersects(screen_rect)) {
         return;
     }
+    const srect16 c = r.crop(screen_rect);
+    frame_buffer.clear((rect16)c);
     dirty_rect = dirty_any ? dirty_rect.merge(c) : c;
     dirty_any = true;
-}
-
-static void clear_area(const rect16& r) {
-    rect16 c;
-    if (!on_screen(r, &c)) {
-        return;
-    }
-    frame_buffer.clear(c);
-    mark_dirty(c);
 }
 
 // sends the dirty part of the frame buffer to the display, if any
@@ -192,7 +151,7 @@ static void ui_flush()
     Wire.write(page2);
     Wire.endTransmission();
 
-    const int WIDTH_BYTES = 128 / 8;   // 16 bytes per bitmap row
+    const int WIDTH_BYTES = frame_buffer_size.width / 8;   // 16 bytes per bitmap row
     size_t rem = I2C_BUFFER_LENGTH - 1;
     Wire.beginTransmission(ssd1306_addr);
     Wire.write(0x40);
@@ -237,7 +196,7 @@ struct ui_icon_t {};  // the 128x32 layout has no icons
 #define UI_LINE_MAX 32
 struct ui_line {
     char text[UI_LINE_MAX];
-    rect16 area;       // icon + text
+    srect16 area;      // icon + text, may extend past the screen
     bool valid;
 };
 #define UI_STATUS_LINES 4
@@ -248,7 +207,7 @@ static void begin_screen(ui_screen s) {
     for (ui_line& ln : status_lines) {
         ln.valid = false;
     }
-    clear_area(frame_buffer.bounds());
+    clear_area(screen_rect);
 }
 
 static uint16_t text_width(const char* text, size_t len) {
@@ -282,7 +241,7 @@ static int16_t put_line(ui_line& ln, int16_t y, const ui_icon_t* icon, const cha
     (void)icon;
 #endif
     txtarea.width += icon_w;
-    const rect16 area = txtarea.bounds().center_horizontal(frame_buffer.bounds()).offset(0, y);
+    const srect16 area = ((ssize16)txtarea).bounds().center_horizontal(screen_rect).offset(0, y);
     const int16_t text_left = area.x1 + icon_w;
 
     if (ln.valid && 0 == strcmp(ln.text, text)) {
@@ -311,9 +270,9 @@ static int16_t put_line(ui_line& ln, int16_t y, const ui_icon_t* icon, const cha
         const int16_t x1 = text_left + text_width(text, first);
         const int16_t w = text_width(text + first, last + 1 - first);
         if (w > 0) {
-            clear_area(rect16(x1, area.y1, x1 + w - 1, area.y2));
+            clear_area(srect16(x1, area.y1, x1 + w - 1, area.y2));
             text_info ti((text_handle)(text + first), last + 1 - first, text_font);
-            draw::text(frame_buffer, rect16(x1, area.y1, x1 + w, area.y2), ti, frame_color_t::white);
+            draw::text(frame_buffer, srect16(x1, area.y1, x1 + w, area.y2), ti, frame_color_t::white);
         }
     } else {
         // moved or resized: erase the old line, draw the new one
@@ -327,12 +286,27 @@ static int16_t put_line(ui_line& ln, int16_t y, const ui_icon_t* icon, const cha
         }
 #endif
         text_info ti((text_handle)text, len, text_font);
-        draw::text(frame_buffer, rect16(text_left, area.y1, text_left + txtwid, area.y2), ti, frame_color_t::white);
+        draw::text(frame_buffer, srect16(text_left, area.y1, text_left + txtwid, area.y2), ti, frame_color_t::white);
         ln.area = area;
     }
     memcpy(ln.text, text, len + 1);
     ln.valid = true;
     return area.y2;
+}
+
+// draws lines of text_font text, each centered horizontally, with the block
+// centered vertically
+static void draw_centered(const char* const* lines, size_t count) {
+    const int lh = text_font.line_height();
+    int16_t y = (SSD1306_HEIGHT - (int)count * lh) / 2;
+    for (size_t i = 0; i < count; ++i) {
+        text_info ti(lines[i], text_font);
+        size16 area;
+        text_font.measure((uint16_t)-1, ti, &area);
+        draw::text(frame_buffer, ((ssize16)area).bounds().center_horizontal(screen_rect).offset(0, y), ti,
+                   frame_color_t::white);
+        y += lh;
+    }
 }
 
 void ui_update(const web_status_t& status, const char* host)
@@ -343,39 +317,32 @@ void ui_update(const web_status_t& status, const char* host)
             return;  // already showing it
         }
         begin_screen(ui_screen::connecting);
-        size16 txtarea;
-        text_info txtinf("Connecting...", text_font);
-        text_font.measure((uint16_t)-1,txtinf,&txtarea);
-        rect16 bnds = txtarea.bounds().center(frame_buffer.bounds());
-        draw::text(frame_buffer,bnds,txtinf,frame_color_t::white);
+        static const char* const lines[] = {"Connecting..."};
+        draw_centered(lines, 1);
         ui_flush();
         return;
     }
     if (screen != ui_screen::status) {
         begin_screen(ui_screen::status);
     }
-    char tmp[UI_LINE_MAX];
-    const int hours = status.uptime_seconds / 3600;
-    const int minutes = (status.uptime_seconds % 3600) / 60;
-    const int seconds = status.uptime_seconds % 60;
 #if SSD1306_HEIGHT == 64
-    int16_t y = put_line(status_lines[0], 0, &icons_link, host) + 1;
-    snprintf(tmp,sizeof(tmp),"%02d:%02d:%02d",hours,minutes,seconds);
-    y = put_line(status_lines[1], y, &icons_clock, tmp) + 1;
-    snprintf(tmp,sizeof(tmp),"%0.2fKB",status.free_bytes/1024.f);
-    y = put_line(status_lines[2], y, &icons_memory, tmp) + 1;
-    // open WebSocket connections
-    snprintf(tmp,sizeof(tmp),"%u",(unsigned)status.ws_clients);
-    put_line(status_lines[3], y, &icons_plug, tmp);
+    static const ui_icon_t* const icons[UI_STATUS_LINES] = {&icons_link, &icons_clock, &icons_memory, &icons_plug};
+    static const char ws_fmt[] = "%u";  // open WebSocket connections
 #else
-    put_line(status_lines[0], 0, nullptr, host);
-    snprintf(tmp,sizeof(tmp),"%02d:%02d:%02d",hours,minutes,seconds);
-    put_line(status_lines[1], 8, nullptr, tmp);
-    snprintf(tmp,sizeof(tmp),"%0.2fKB",status.free_bytes/1024.f);
-    put_line(status_lines[2], 16, nullptr, tmp);
-    snprintf(tmp,sizeof(tmp),"%u connected",(unsigned)status.ws_clients);
-    put_line(status_lines[3], 24, nullptr, tmp);
+    static const ui_icon_t* const icons[UI_STATUS_LINES] = {};
+    static const char ws_fmt[] = "%u connected";
 #endif
+    char uptime[UI_LINE_MAX], mem[UI_LINE_MAX], ws[UI_LINE_MAX];
+    const unsigned long up = status.uptime_seconds;
+    snprintf(uptime, sizeof(uptime), "%02lu:%02lu:%02lu", up / 3600, (up % 3600) / 60, up % 60);
+    snprintf(mem, sizeof(mem), "%0.2fKB", status.free_bytes / 1024.f);
+    snprintf(ws, sizeof(ws), ws_fmt, (unsigned)status.ws_clients);
+    const char* const texts[UI_STATUS_LINES] = {host, uptime, mem, ws};
+    // each line starts on the row after the previous one ends
+    int16_t y = 0;
+    for (int i = 0; i < UI_STATUS_LINES; ++i) {
+        y = put_line(status_lines[i], y, icons[i], texts[i]) + 1;
+    }
     ui_flush();
 }
 
@@ -512,17 +479,8 @@ void ui_show_portal_open(const char* qr_text, const char* url) {
 void ui_show_message(const char* line1, const char* line2) {
     if (ssd1306_addr == 0) return;
     begin_screen(ui_screen::other);
-    const char* lines[] = {line1, line2};
-    size16 area;
-    const int lh = text_font.line_height();
-    int y = (SSD1306_HEIGHT - 2 * lh) / 2;
-    for (const char* l : lines) {
-        text_info ti(l, text_font);
-        text_font.measure((uint16_t)-1, ti, &area);
-        rect16 bnds = area.bounds().center_horizontal(frame_buffer.bounds()).offset(0, y);
-        draw::text(frame_buffer, bnds, ti, frame_color_t::white);
-        y += lh;
-    }
+    const char* const lines[] = {line1, line2};
+    draw_centered(lines, 2);
     ui_flush();
 }
 
@@ -530,7 +488,7 @@ void ui_init() {
     Wire.begin(0,2);
     Wire.setClock(UI_I2C_CLOCK);
 retry:
-    Wire.beginTransmission(0x3C);
+    Wire.beginTransmission(ssd1306_addr);
     uint8_t len = pgm_read_byte(ssd1306_init);
     const uint8_t *p = ssd1306_init + 1;
     while (len--)
