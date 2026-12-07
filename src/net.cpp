@@ -11,6 +11,36 @@ static void copy_line(char* dst, size_t dst_size, const char* src, size_t src_le
     dst[n] = '\0';
 }
 
+// appends a network to a newest-first list unless it's empty, already there, or the list is full
+static size_t add_unique(net_creds_t* list, size_t count, const char* ssid, size_t ssid_len,
+                         const char* pass, size_t pass_len) {
+    if (count >= NET_SAVED_MAX) {
+        return count;
+    }
+    net_creds_t* c = &list[count];
+    copy_line(c->ssid, sizeof(c->ssid), ssid, ssid_len);
+    if (c->ssid[0] == '\0') {
+        return count;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (0 == strcmp(list[i].ssid, c->ssid)) {
+            return count;
+        }
+    }
+    copy_line(c->pass, sizeof(c->pass), pass, pass_len);
+    return count + 1;
+}
+
+// the list after saving ssid/pass: it goes first, any older entry for the same SSID goes
+static size_t with_newest(net_creds_t* out, const net_creds_t* old, size_t old_count,
+                          const char* ssid, const char* pass) {
+    size_t n = add_unique(out, 0, ssid, strlen(ssid), pass, strlen(pass));
+    for (size_t i = 0; i < old_count; ++i) {
+        n = add_unique(out, n, old[i].ssid, strlen(old[i].ssid), old[i].pass, strlen(old[i].pass));
+    }
+    return n;
+}
+
 #ifdef ESP8266
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
@@ -89,29 +119,100 @@ static void dns_log(const uint8_t* msg, size_t query_len, size_t reply_len) {
 }
 #endif
 
-bool net_load_saved_creds(char* ssid, char* pass) {
+// ---- saved networks -------------------------------------------------------
+// The SDK keeps up to 5 station configs in its own flash area (the "AP cache").
+// Per Espressif's docs, wifi_station_set_config() records the config there, and
+// wifi_station_ap_number_set() sets how many are kept (it writes flash only when
+// the number changes). As reported by users (it isn't spelled out by Espressif),
+// a new config goes into the next free slot, and once they're full the oldest
+// drops out, so get_ap_info() returns them oldest first. What it does with an
+// SSID that's already there isn't documented, so saving rewrites the whole cache
+// (see net_save_creds), and loading keeps only the newest copy of each SSID.
+
+// SDK structs are large; these are only used at boot and when the portal saves
+static struct station_config ap_cache[5];  // get_ap_info() always fills 5
+static net_creds_t save_old[NET_SAVED_MAX];
+static net_creds_t save_new[NET_SAVED_MAX];
+
+// the wifi_station_* calls need the station interface on. persistent(false)
+// keeps this mode change out of flash.
+static void sta_enable() {
+    WiFi.persistent(false);
+    WiFi.enableSTA(true);
+}
+
+static size_t read_ap_cache() {
+    memset(ap_cache, 0, sizeof(ap_cache));
+    int n = wifi_station_get_ap_info(ap_cache);
+    if (n < 0) n = 0;
+    if (n > 5) n = 5;
+    return (size_t)n;
+}
+
+// raw slot contents, for checking how the SDK behaves. Never prints passwords.
+static void log_ap_cache(size_t n) {
+    Serial.printf("net: SDK AP cache, %u slot(s) used (current id %u):\n", (unsigned)n,
+                  (unsigned)wifi_station_get_current_ap_id());
+    for (size_t i = 0; i < n; ++i) {
+        char ssid[NET_SSID_MAX + 1];
+        // the SDK fields aren't terminated when they're full
+        copy_line(ssid, sizeof(ssid), (const char*)ap_cache[i].ssid, sizeof(ap_cache[i].ssid));
+        Serial.printf("  [%u] \"%s\"\n", (unsigned)i, ssid);
+    }
+}
+
+size_t net_load_saved(net_creds_t* out) {
+    sta_enable();
+    wifi_station_ap_number_set(NET_SAVED_MAX);
+    const size_t n = read_ap_cache();
+    log_ap_cache(n);
+    size_t count = 0;
+    // newest first, so the newest copy of a repeated SSID is the one kept
+    for (size_t i = n; i-- > 0;) {
+        count = add_unique(out, count, (const char*)ap_cache[i].ssid, sizeof(ap_cache[i].ssid),
+                           (const char*)ap_cache[i].password, sizeof(ap_cache[i].password));
+    }
+    // The SDK's single default config, as the oldest entry: this keeps the network
+    // saved by older firmware (before the list), and it's what older firmware did
+    // if the cache turns out to be empty. Normally it's the newest entry again.
     struct station_config conf;
     memset(&conf, 0, sizeof(conf));
-    if (!wifi_station_get_config_default(&conf)) {  // what's in flash, not what's current
-        return false;
+    if (wifi_station_get_config_default(&conf)) {  // what's in flash, not what's current
+        count = add_unique(out, count, (const char*)conf.ssid, sizeof(conf.ssid),
+                           (const char*)conf.password, sizeof(conf.password));
     }
-    // the SDK fields aren't terminated when they're full
-    copy_line(ssid, NET_SSID_MAX + 1, (const char*)conf.ssid, sizeof(conf.ssid));
-    copy_line(pass, NET_PASS_MAX + 1, (const char*)conf.password, sizeof(conf.password));
-    return ssid[0] != '\0';
+    return count;
 }
 
 bool net_save_creds(const char* ssid, const char* pass) {
-    struct station_config conf;
-    memset(&conf, 0, sizeof(conf));
-    strncpy((char*)conf.ssid, ssid, sizeof(conf.ssid));
-    strncpy((char*)conf.password, pass, sizeof(conf.password));
-    conf.bssid_set = 0;
-    // wifi_station_set_config() needs the station interface on. persistent(false)
-    // keeps this mode change out of flash; the config itself is always saved.
-    WiFi.persistent(false);
-    WiFi.enableSTA(true);
-    return wifi_station_set_config(&conf);
+    const size_t old_count = net_load_saved(save_old);
+    const size_t k = with_newest(save_new, save_old, old_count, ssid, pass);
+    if (k == 0) {
+        return false;
+    }
+    // Write NET_SAVED_MAX configs, oldest first, newest last. When there are fewer
+    // than that, the oldest is written more than once to fill the slots, so nothing
+    // stale (like an old password for this SSID) is left in the cache. That's up to
+    // 5 writes of the SDK's config area, only when the portal saves.
+    bool ok = true;
+    for (size_t w = 0; w < NET_SAVED_MAX; ++w) {
+        size_t idx = NET_SAVED_MAX - 1 - w;
+        if (idx > k - 1) {
+            idx = k - 1;
+        }
+        struct station_config conf;
+        memset(&conf, 0, sizeof(conf));
+        strncpy((char*)conf.ssid, save_new[idx].ssid, sizeof(conf.ssid));
+        strncpy((char*)conf.password, save_new[idx].pass, sizeof(conf.password));
+        conf.bssid_set = 0;
+        if (!wifi_station_set_config(&conf)) {
+            ok = false;
+        }
+    }
+    // read it back, so the serial log shows what the SDK actually kept
+    Serial.println("net: after saving:");
+    log_ap_cache(read_ap_cache());
+    return ok;
 }
 
 bool net_connect(const char* ssid, const char* pass, uint32_t timeout_ms) {
@@ -162,6 +263,12 @@ size_t net_scan(char (*out)[NET_SSID_MAX + 1], size_t max) {
         if (s.length() == 0 || s.length() > NET_SSID_MAX) {
             continue;  // hidden network
         }
+#ifdef NET_SCAN_IGNORE
+        // testing aid: act as if this network were out of range
+        if (s == NET_SCAN_IGNORE) {
+            continue;
+        }
+#endif
         bool dup = false;
         for (size_t j = 0; j < count; ++j) {
             if (0 == strcmp(out[j], s.c_str())) {
@@ -252,8 +359,8 @@ void net_restart() {
 #include <time.h>
 #include "Arduino.h"
 
-static char saved_ssid[NET_SSID_MAX + 1] = "host";
-static char saved_pass[NET_PASS_MAX + 1] = "host";
+static net_creds_t saved[NET_SAVED_MAX] = {{"host", "host"}};
+static size_t saved_count = 1;
 static uint32_t ap_started_ms = 0;
 
 static bool portal_forced() {
@@ -261,17 +368,20 @@ static bool portal_forced() {
     return e != nullptr && *e != '\0' && *e != '0';
 }
 
-bool net_load_saved_creds(char* ssid, char* pass) {
-    strcpy(ssid, saved_ssid);
-    strcpy(pass, saved_pass);
-    return ssid[0] != '\0';
+size_t net_load_saved(net_creds_t* out) {
+    memcpy(out, saved, sizeof(net_creds_t) * saved_count);
+    return saved_count;
 }
 
 bool net_save_creds(const char* ssid, const char* pass) {
-    copy_line(saved_ssid, sizeof(saved_ssid), ssid, strlen(ssid));
-    copy_line(saved_pass, sizeof(saved_pass), pass, strlen(pass));
-    printf("host: saved credentials ssid=\"%s\" pass=\"%s\"\n", saved_ssid, saved_pass);
-    return true;
+    net_creds_t old[NET_SAVED_MAX];
+    memcpy(old, saved, sizeof(saved));
+    saved_count = with_newest(saved, old, saved_count, ssid, pass);
+    printf("host: saved credentials ssid=\"%s\" pass=\"%s\"; the list is now:\n", ssid, pass);
+    for (size_t i = 0; i < saved_count; ++i) {
+        printf("  %u: \"%s\"\n", (unsigned)i, saved[i].ssid);
+    }
+    return saved_count > 0;
 }
 
 bool net_connect(const char* ssid, const char*, uint32_t) {

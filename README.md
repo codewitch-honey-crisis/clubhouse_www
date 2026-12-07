@@ -36,14 +36,22 @@ python gen_content.py
 
 At boot the device tries, in order:
 
-* **With a 128x64 display:** the network saved by the setup portal, then the
+* **With a 128x64 display:** the networks saved by the setup portal, then the
   build-time network
 
 ![website](./config.png)
 
-* **Headless, or with a 128x32 display:** the build-time network, then the one
+* **Headless, or with a 128x32 display:** the build-time network, then the ones
   saved by the portal. (A QR code only fits 32 rows at 1 pixel per module, which
   is too small to scan reliably, so the 128x32 portal is text only.)
+
+The portal remembers the last 5 networks saved with it (`NET_SAVED_MAX`, 1 to 5).
+With more than one saved, the device scans first and tries the saved networks it
+can see, strongest signal first. Then it tries the newest saved network the scan
+didn't see (a scan never shows a hidden network, and can miss one now and then);
+`WIFI_TRY_UNSEEN` sets how many of those to try (default 1). Saving a network
+that's already in the list replaces its password and makes it the newest; saving
+a 6th drops the oldest.
 
 The build-time network is optional: copy `wifi.ini.example` to `wifi.ini` and
 fill in your SSID and password. Without `wifi.ini` the setup portal is the only
@@ -69,8 +77,9 @@ are none, it starts the **setup portal**:
    captive portal check when its hostname resolves to a private address, so the
    page would never pop up. The setup network has no internet, so borrowing a
    public address does no harm. Build with `-DNET_AP_IP=192,168,4,1` to change it.
-4. Pick your network, type the password and save. The device stores them in the
-   ESP8266's own Wi-Fi config area in flash, restarts, and joins your network.
+4. Pick your network, type the password and save. The device adds them to its
+   list of saved networks in the ESP8266's own Wi-Fi config area in flash,
+   restarts, and joins your network.
 
 If there were saved credentials that didn't work (for example, the router was
 off), the portal restarts the device after 5 minutes with nobody joined, to try
@@ -98,8 +107,18 @@ The serial log shows where the credentials it tries came from:
 
 ```
 Connecting to "YourNetwork" (build)    from wifi.ini
-Connecting to "YourNetwork" (saved)    from the portal, in flash
+Connecting to "YourNetwork" (saved, in range)            from the portal, seen in the scan
+Connecting to "YourNetwork" (saved, not seen in scan)    from the portal, tried anyway
+Connecting to "YourNetwork" (saved)                      the only one saved (no scan)
 ```
+
+Before that, it lists the saved networks (never the passwords), and the raw
+contents of the SDK's AP cache, which is where they're kept.
+
+To test with only one network around, build with
+`-DNET_SCAN_IGNORE=\"YourNetwork\"`: scans then act as if that network were out
+of range (it's also left off the portal's list). Uploading firmware doesn't
+touch the saved networks, so you can switch between builds with and without it.
 
 With nothing to try, it logs `No Wi-Fi credentials: starting the setup portal`.
 To test the "saved network doesn't work" case instead, switch off the network or
@@ -109,7 +128,9 @@ change its password: the portal starts after the connection timeout.
 
 The firmware uses `eagle.flash.1m.ld`, which has no filesystem partition, so
 the space goes to the program (and the embedded website). Nothing here uses a
-filesystem: the portal's credentials are kept by the Wi-Fi SDK itself.
+filesystem: the portal's credentials are kept by the Wi-Fi SDK itself, in its
+AP cache (`wifi_station_ap_number_set()` / `wifi_station_get_ap_info()`), which
+holds up to 5 networks in the same config sectors as before.
 
 ## Live data
 

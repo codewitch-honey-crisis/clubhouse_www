@@ -353,48 +353,102 @@ static bool try_connect(const char* label, const char* ssid, const char* pass) {
     return false;
 }
 
+// Saved networks the scan sees are tried strongest first. A scan can miss a
+// network, and never shows a hidden one, so after those, the newest saved
+// networks the scan didn't see are tried too: this many of them.
+#ifndef WIFI_TRY_UNSEEN
+#define WIFI_TRY_UNSEEN 1
+#endif
+// how many networks (strongest, one per SSID) to look at from the boot scan
+#ifndef WIFI_SCAN_MAX
+#define WIFI_SCAN_MAX 20
+#endif
+
+// the build-time network: WIFI_SSID / WIFI_PASS, if defined (wifi.ini, see wifi.ini.example)
+static bool connect_build(bool* had) {
+#ifdef WIFI_SSID
+    char ssid[NET_SSID_MAX + 1];
+    char pass[NET_PASS_MAX + 1];
+    strncpy(ssid, WIFI_SSID, sizeof(ssid) - 1);
+    ssid[sizeof(ssid) - 1] = '\0';
+#ifdef WIFI_PASS
+    strncpy(pass, WIFI_PASS, sizeof(pass) - 1);
+    pass[sizeof(pass) - 1] = '\0';
+#else
+    pass[0] = '\0';
+#endif
+    if (ssid[0] == '\0') {
+        return false;
+    }
+    *had = true;
+    return try_connect("build", ssid, pass);
+#else
+    (void)had;
+    return false;
+#endif
+}
+
+// the networks saved by the setup portal (the SDK's AP cache in flash)
+static bool connect_saved(bool* had) {
+    static net_creds_t saved[NET_SAVED_MAX];
+    const size_t count = net_load_saved(saved);
+    if (count == 0) {
+        return false;
+    }
+    *had = true;
+    Serial.printf("%u saved network(s), newest first:\n", (unsigned)count);
+    for (size_t i = 0; i < count; ++i) {
+        Serial.printf("  %u: \"%s\"\n", (unsigned)i, saved[i].ssid);
+    }
+    bool tried[NET_SAVED_MAX] = {};
+    // with this few, every one gets tried anyway: skip the scan, newest first
+    if (count > WIFI_TRY_UNSEEN) {
+        char(*seen)[NET_SSID_MAX + 1] = (char(*)[NET_SSID_MAX + 1])malloc(sizeof(*seen) * WIFI_SCAN_MAX);
+        const size_t n = seen != nullptr ? net_scan(seen, WIFI_SCAN_MAX) : 0;
+        Serial.printf("Scan: %u network(s)\n", (unsigned)n);
+        for (size_t i = 0; i < n; ++i) {  // strongest first
+            for (size_t j = 0; j < count; ++j) {
+                if (!tried[j] && 0 == strcmp(seen[i], saved[j].ssid)) {
+                    tried[j] = true;
+                    if (try_connect("saved, in range", saved[j].ssid, saved[j].pass)) {
+                        free(seen);
+                        return true;
+                    }
+                }
+            }
+        }
+        free(seen);
+    }
+    size_t unseen = 0;
+    for (size_t j = 0; j < count && unseen < WIFI_TRY_UNSEEN; ++j) {
+        if (!tried[j]) {
+            tried[j] = true;
+            ++unseen;
+            if (try_connect(count > WIFI_TRY_UNSEEN ? "saved, not seen in scan" : "saved", saved[j].ssid,
+                            saved[j].pass)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // Credentials come from two places:
-//   saved: what the setup portal stored (the SDK's own Wi-Fi config in flash)
+//   saved: what the setup portal stored (up to NET_SAVED_MAX networks, see connect_saved)
 //   build: WIFI_SSID / WIFI_PASS, if defined (wifi.ini, see wifi.ini.example)
 // Without a display that can show a scannable QR code (headless, or a 128x32
 // panel), the build-time network is tried first. With one, the portal's saved
-// network comes first and the build-time one is only a fallback.
+// networks come first and the build-time one is only a fallback.
 static bool connect_wifi(bool* out_had_creds) {
-    char ssid[NET_SSID_MAX + 1];
-    char pass[NET_PASS_MAX + 1];
-    const bool build_first = !ui_can_show_qr();
     bool had = false;
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        const bool use_build = (attempt == 0) == build_first;
-        bool found;
-        if (use_build) {
-#ifdef WIFI_SSID
-            strncpy(ssid, WIFI_SSID, sizeof(ssid) - 1);
-            ssid[sizeof(ssid) - 1] = '\0';
-#ifdef WIFI_PASS
-            strncpy(pass, WIFI_PASS, sizeof(pass) - 1);
-            pass[sizeof(pass) - 1] = '\0';
-#else
-            pass[0] = '\0';
-#endif
-            found = ssid[0] != '\0';
-#else
-            found = false;
-#endif
-        } else {
-            found = net_load_saved_creds(ssid, pass);
-        }
-        if (!found) {
-            continue;
-        }
-        had = true;
-        if (try_connect(use_build ? "build" : "saved", ssid, pass)) {
-            *out_had_creds = true;
-            return true;
-        }
+    bool ok;
+    if (!ui_can_show_qr()) {
+        ok = connect_build(&had) || connect_saved(&had);
+    } else {
+        ok = connect_saved(&had) || connect_build(&had);
     }
     *out_had_creds = had;
-    return false;
+    return ok;
 }
 
 void setup() {
