@@ -30,11 +30,23 @@ public:
     virtual ~Print() {}
     virtual size_t write(const uint8_t* b, size_t n) = 0;
     size_t printf(const char* fmt, ...) HOST_PRINTF_FMT(2, 3) {
-        char buf[512];
         va_list a;
         va_start(a, fmt);
-        int n = vsnprintf(buf, sizeof(buf), fmt, a);
+        size_t n = vprint(fmt, a);
         va_end(a);
+        return n;
+    }
+    // PSTR() strings are ordinary strings on the PC
+    size_t printf_P(const char* fmt, ...) HOST_PRINTF_FMT(2, 3) {
+        va_list a;
+        va_start(a, fmt);
+        size_t n = vprint(fmt, a);
+        va_end(a);
+        return n;
+    }
+    size_t vprint(const char* fmt, va_list a) {
+        char buf[512];
+        int n = vsnprintf(buf, sizeof(buf), fmt, a);
         if (n < 0) return 0;
         if ((size_t)n >= sizeof(buf)) n = sizeof(buf) - 1;
         return write((const uint8_t*)buf, (size_t)n);

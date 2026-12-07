@@ -389,23 +389,33 @@ static bool connect_build(bool* had) {
 }
 
 // the networks saved by the setup portal (the SDK's AP cache in flash)
+// (the list is only needed here, so it's allocated for the call, not kept)
+static bool connect_saved_list(net_creds_t* saved, size_t count);
 static bool connect_saved(bool* had) {
-    static net_creds_t saved[NET_SAVED_MAX];
-    const size_t count = net_load_saved(saved);
-    if (count == 0) {
+    net_creds_t* saved = (net_creds_t*)malloc(sizeof(net_creds_t) * NET_SAVED_MAX);
+    if (saved == nullptr) {
         return false;
     }
-    *had = true;
-    Serial.printf("%u saved network(s), newest first:\n", (unsigned)count);
+    const size_t count = net_load_saved(saved);
+    if (count > 0) {
+        *had = true;
+    }
+    const bool ok = count > 0 && connect_saved_list(saved, count);
+    free(saved);
+    return ok;
+}
+
+static bool connect_saved_list(net_creds_t* saved, size_t count) {
+    Serial.printf_P(PSTR("%u saved network(s), newest first:\n"), (unsigned)count);
     for (size_t i = 0; i < count; ++i) {
-        Serial.printf("  %u: \"%s\"\n", (unsigned)i, saved[i].ssid);
+        Serial.printf_P(PSTR("  %u: \"%s\"\n"), (unsigned)i, saved[i].ssid);
     }
     bool tried[NET_SAVED_MAX] = {};
     // with this few, every one gets tried anyway: skip the scan, newest first
     if (count > WIFI_TRY_UNSEEN) {
         char(*seen)[NET_SSID_MAX + 1] = (char(*)[NET_SSID_MAX + 1])malloc(sizeof(*seen) * WIFI_SCAN_MAX);
         const size_t n = seen != nullptr ? net_scan(seen, WIFI_SCAN_MAX) : 0;
-        Serial.printf("Scan: %u network(s)\n", (unsigned)n);
+        Serial.printf_P(PSTR("Scan: %u network(s)\n"), (unsigned)n);
         for (size_t i = 0; i < n; ++i) {  // strongest first
             for (size_t j = 0; j < count; ++j) {
                 if (!tried[j] && 0 == strcmp(seen[i], saved[j].ssid)) {

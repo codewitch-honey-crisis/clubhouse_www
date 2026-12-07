@@ -129,10 +129,10 @@ static void dns_log(const uint8_t* msg, size_t query_len, size_t reply_len) {
 // SSID that's already there isn't documented, so saving rewrites the whole cache
 // (see net_save_creds), and loading keeps only the newest copy of each SSID.
 
-// SDK structs are large; these are only used at boot and when the portal saves
-static struct station_config ap_cache[5];  // get_ap_info() always fills 5
-static net_creds_t save_old[NET_SAVED_MAX];
-static net_creds_t save_new[NET_SAVED_MAX];
+// The buffers here are only needed at boot and when the portal saves, so they're
+// allocated for the call and freed, rather than taking RAM all the time.
+// get_ap_info() always fills 5 SDK structs (about 560 bytes).
+#define AP_CACHE_SLOTS 5
 
 // the wifi_station_* calls need the station interface on. persistent(false)
 // keeps this mode change out of flash.
@@ -141,8 +141,8 @@ static void sta_enable() {
     WiFi.enableSTA(true);
 }
 
-static size_t read_ap_cache() {
-    memset(ap_cache, 0, sizeof(ap_cache));
+static size_t read_ap_cache(struct station_config* ap_cache) {
+    memset(ap_cache, 0, sizeof(*ap_cache) * AP_CACHE_SLOTS);
     int n = wifi_station_get_ap_info(ap_cache);
     if (n < 0) n = 0;
     if (n > 5) n = 5;
@@ -150,28 +150,34 @@ static size_t read_ap_cache() {
 }
 
 // raw slot contents, for checking how the SDK behaves. Never prints passwords.
-static void log_ap_cache(size_t n) {
-    Serial.printf("net: SDK AP cache, %u slot(s) used (current id %u):\n", (unsigned)n,
-                  (unsigned)wifi_station_get_current_ap_id());
+static void log_ap_cache(const struct station_config* ap_cache, size_t n) {
+    Serial.printf_P(PSTR("net: SDK AP cache, %u slot(s) used (current id %u):\n"), (unsigned)n,
+                    (unsigned)wifi_station_get_current_ap_id());
     for (size_t i = 0; i < n; ++i) {
         char ssid[NET_SSID_MAX + 1];
         // the SDK fields aren't terminated when they're full
         copy_line(ssid, sizeof(ssid), (const char*)ap_cache[i].ssid, sizeof(ap_cache[i].ssid));
-        Serial.printf("  [%u] \"%s\"\n", (unsigned)i, ssid);
+        Serial.printf_P(PSTR("  [%u] \"%s\"\n"), (unsigned)i, ssid);
     }
 }
 
 size_t net_load_saved(net_creds_t* out) {
     sta_enable();
     wifi_station_ap_number_set(NET_SAVED_MAX);
-    const size_t n = read_ap_cache();
-    log_ap_cache(n);
+    struct station_config* ap_cache =
+        (struct station_config*)malloc(sizeof(struct station_config) * AP_CACHE_SLOTS);
+    if (ap_cache == nullptr) {
+        return 0;
+    }
+    const size_t n = read_ap_cache(ap_cache);
+    log_ap_cache(ap_cache, n);
     size_t count = 0;
     // newest first, so the newest copy of a repeated SSID is the one kept
     for (size_t i = n; i-- > 0;) {
         count = add_unique(out, count, (const char*)ap_cache[i].ssid, sizeof(ap_cache[i].ssid),
                            (const char*)ap_cache[i].password, sizeof(ap_cache[i].password));
     }
+    free(ap_cache);
     // The SDK's single default config, as the oldest entry: this keeps the network
     // saved by older firmware (before the list), and it's what older firmware did
     // if the cache turns out to be empty. Normally it's the newest entry again.
@@ -185,9 +191,16 @@ size_t net_load_saved(net_creds_t* out) {
 }
 
 bool net_save_creds(const char* ssid, const char* pass) {
+    // the old list, then the new one, in one block (about 1 KB)
+    net_creds_t* save_old = (net_creds_t*)malloc(sizeof(net_creds_t) * NET_SAVED_MAX * 2);
+    if (save_old == nullptr) {
+        return false;
+    }
+    net_creds_t* save_new = save_old + NET_SAVED_MAX;
     const size_t old_count = net_load_saved(save_old);
     const size_t k = with_newest(save_new, save_old, old_count, ssid, pass);
     if (k == 0) {
+        free(save_old);
         return false;
     }
     // Write NET_SAVED_MAX configs, oldest first, newest last. When there are fewer
@@ -209,9 +222,15 @@ bool net_save_creds(const char* ssid, const char* pass) {
             ok = false;
         }
     }
+    free(save_old);
     // read it back, so the serial log shows what the SDK actually kept
-    Serial.println("net: after saving:");
-    log_ap_cache(read_ap_cache());
+    Serial.println(F("net: after saving:"));
+    struct station_config* ap_cache =
+        (struct station_config*)malloc(sizeof(struct station_config) * AP_CACHE_SLOTS);
+    if (ap_cache != nullptr) {
+        log_ap_cache(ap_cache, read_ap_cache(ap_cache));
+        free(ap_cache);
+    }
     return ok;
 }
 
